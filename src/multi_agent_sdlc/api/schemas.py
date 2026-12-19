@@ -3,10 +3,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from multi_agent_sdlc.core.limits import MAX_REQUIREMENTS_CHARS
+
 
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    description: str = ""
+    description: str = Field(default="", max_length=MAX_REQUIREMENTS_CHARS)
 
 
 class CustomerRegister(BaseModel):
@@ -59,7 +61,7 @@ class OperatorLogin(BaseModel):
 
 class CustomerProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    requirements: str = Field(min_length=20, max_length=4000)
+    requirements: str = Field(min_length=20, max_length=MAX_REQUIREMENTS_CHARS)
 
 
 class SubmitTask(BaseModel):

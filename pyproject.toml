@@ -12,6 +12,8 @@ dependencies = [
     "psycopg[binary]==3.3.3",
     "langgraph==1.2.11",
     "langgraph-checkpoint-postgres==3.2.1",
+    "pymupdf>=1.25,<2",
+    "python-multipart>=0.0.18",
 ]
 
 [project.scripts]

@@ -77,10 +77,10 @@
       <div class="composer-wrap">
         <form id="composer" class="composer">
           <input id="product-name" class="project-name-input" type="text" maxlength="200" placeholder="Project name (for example, Football Shirt Shop)" aria-label="Project name">
-          <textarea id="requirements" rows="2" maxlength="4000" placeholder="Describe what you want to build…" aria-label="Describe your project" required></textarea>
+          <textarea id="requirements" rows="3" maxlength="250000" placeholder="Describe what you want to build (supports 20,000+ words) or attach a PDF…" aria-label="Describe your project" required></textarea>
           <div class="composer-bottom"><div class="composer-tools">
-            <button id="attach-file" class="tool-button" type="button"><span>＋</span> Add brief</button><input id="file-input" type="file" accept=".txt,.md,text/plain,text/markdown" class="hidden">
-            <span id="file-name" class="file-name"></span><span class="composer-hint">Don’t include passwords or payment details.</span>
+            <button id="attach-file" class="tool-button" type="button"><span>＋</span> Add brief / PDF</button><input id="file-input" type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" class="hidden">
+            <span id="file-name" class="file-name"></span><span id="word-count" class="composer-hint">0 / 40,000 words</span><span class="composer-hint">Don’t include passwords or payment details.</span>
           </div><button id="send-brief" class="send-button" type="submit" aria-label="Send brief">↑</button></div>
         </form>
         <p class="composer-caption">Your team will turn your brief into clear requirements and a delivery plan.</p>

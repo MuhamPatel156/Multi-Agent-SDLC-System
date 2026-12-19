@@ -437,9 +437,11 @@ def test_model_gateway_provider_switching_and_budget_enforcement() -> None:
     )
     assert isinstance(oai_prov, OpenAIProvider)
 
+    from multi_agent_sdlc.core.limits import MAX_REQUIREMENTS_CHARS
+
     gateway = ModelGateway(MockProvider(), max_calls=1, max_context_chars=200)
     with pytest.raises(ValueError, match="budget"):
-        gateway.generate_requirements("x" * 4001, "Title")
+        gateway.generate_requirements("x" * (MAX_REQUIREMENTS_CHARS + 1), "Title")
     with pytest.raises(ValueError, match="budget"):
         gateway.generate_requirements("Objective", "Title", context={"big": "a" * 300})
 

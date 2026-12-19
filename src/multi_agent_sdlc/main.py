@@ -57,10 +57,12 @@ from multi_agent_sdlc.api.schemas import (
     ValidationRunOut,
 )
 from multi_agent_sdlc.communication.email import send_email
+from multi_agent_sdlc.core.limits import MAX_UPLOAD_BYTES
 from multi_agent_sdlc.core.logging import configure_logging
 from multi_agent_sdlc.core.settings import get_settings, validate_production_settings
 from multi_agent_sdlc.database.base import Base
 from multi_agent_sdlc.database.session import engine, get_db
+from multi_agent_sdlc.documents.pdf_extractor import PdfExtractionError, extract_pdf_text_and_ocr
 from multi_agent_sdlc.domain.models import (
     Actor,
     Approval,
@@ -715,6 +717,76 @@ def confirm_customer_password_reset(
     revoke_all_customer_sessions(db, account.id)
     db.commit()
     return {"status": "password_updated"}
+
+
+async def _read_pdf_upload(request: Request) -> tuple[bytes, str]:
+    """Read raw application/pdf bytes (or multipart file upload) with a bounded size cap."""
+    content_type = (request.headers.get("content-type") or "").lower()
+    filename = request.headers.get("x-filename") or "requirements.pdf"
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(400, "Attach a PDF file under the 'file' form field.")
+        filename = getattr(upload, "filename", None) or filename
+        data = await upload.read(MAX_UPLOAD_BYTES + 1)
+    else:
+        data = await request.body()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            413, f"PDF exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit."
+        )
+    return data, filename
+
+
+@app.post("/api/v1/operator/extract-pdf")
+async def operator_extract_pdf(
+    request: Request,
+    _x_actor_id: str = Depends(require_operator_actor),
+):
+    """Extract selectable text and OCR text from images/scanned pages in a PDF brief."""
+    validate_same_origin(request)
+    data, filename = await _read_pdf_upload(request)
+    try:
+        result = extract_pdf_text_and_ocr(data, filename=filename)
+    except PdfExtractionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "text": result.text,
+        "word_count": result.word_count,
+        "char_count": result.char_count,
+        "page_count": result.page_count,
+        "ocr_pages": result.ocr_pages,
+        "ocr_images": result.ocr_images,
+        "ocr_available": result.ocr_available,
+        "truncated": result.truncated,
+        "warnings": result.warnings,
+    }
+
+
+@app.post("/api/v1/customer/extract-pdf")
+async def customer_extract_pdf(
+    request: Request,
+    _account: CustomerAccount = Depends(require_customer),
+):
+    """Customer PDF text + image OCR extraction endpoint."""
+    validate_same_origin(request)
+    data, filename = await _read_pdf_upload(request)
+    try:
+        result = extract_pdf_text_and_ocr(data, filename=filename)
+    except PdfExtractionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "text": result.text,
+        "word_count": result.word_count,
+        "char_count": result.char_count,
+        "page_count": result.page_count,
+        "ocr_pages": result.ocr_pages,
+        "ocr_images": result.ocr_images,
+        "ocr_available": result.ocr_available,
+        "truncated": result.truncated,
+        "warnings": result.warnings,
+    }
 
 
 @app.get("/api/v1/customer/projects")

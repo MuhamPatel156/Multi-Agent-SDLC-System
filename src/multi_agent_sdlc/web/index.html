@@ -293,7 +293,14 @@
     <form id="form-new-project" method="dialog" class="stack-form">
       <h3>Order New Software Product</h3>
       <label>Product Name <input id="new-proj-name" type="text" required placeholder="e.g. Customer Inventory Portal" /></label>
-      <label>Customer Requirements / Description <textarea id="new-proj-desc" rows="4" required placeholder="Describe the software product you want the 6 departments to build..."></textarea></label>
+      <label>Customer Requirements / Description <textarea id="new-proj-desc" rows="6" maxlength="250000" required placeholder="Describe the software product (supports 20,000+ words) or upload a PDF/TXT/MD below..."></textarea></label>
+      <div class="action-row" style="align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input id="new-proj-file" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
+          <span id="new-proj-file-status" class="muted" style="font-size:0.85rem;"></span>
+        </div>
+        <span id="new-proj-word-count" class="muted" style="font-size:0.85rem;">0 / 40,000 words</span>
+      </div>
       <div class="action-row">
         <button id="btn-cancel-project" class="btn" type="button">Cancel</button>
         <button class="btn btn-primary" type="submit">Order &amp; Initialize</button>

@@ -17,6 +17,7 @@ from multi_agent_sdlc.agents.contracts import (
     TestingWorkerResult,
     WorkerResult,
 )
+from multi_agent_sdlc.core.limits import MAX_REQUIREMENTS_CHARS
 
 _STRICT_UNSUPPORTED_KEYWORDS: frozenset[str] = frozenset(
     {
@@ -1225,7 +1226,7 @@ class ModelGateway:
     def _guard_generate(self, objective: str, task_title: str, context: dict | None) -> None:
         if self.calls >= self.max_calls:
             raise RuntimeError("Model call budget exhausted for this task")
-        if len(objective) > 4000 or len(task_title) > 200:
+        if len(objective) > MAX_REQUIREMENTS_CHARS or len(task_title) > 200:
             raise ValueError("Model input exceeds the configured task budget")
         if context is not None and len(json.dumps(context, default=str)) > self.max_context_chars:
             raise ValueError("Model context exceeds the configured task budget")

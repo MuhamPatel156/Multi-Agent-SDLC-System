@@ -953,6 +953,58 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-refresh").addEventListener("click", refreshAll);
 
   const modal = document.getElementById("modal-new-project");
+  const descEl = document.getElementById("new-proj-desc");
+  const wordCountEl = document.getElementById("new-proj-word-count");
+  const fileEl = document.getElementById("new-proj-file");
+  const fileStatusEl = document.getElementById("new-proj-file-status");
+  const updateOperatorWordCount = () => {
+    const txt = (descEl.value || "").trim();
+    const words = txt ? txt.split(/\s+/).length : 0;
+    wordCountEl.textContent = `${words.toLocaleString()} / 40,000 words`;
+  };
+  descEl.addEventListener("input", updateOperatorWordCount);
+  fileEl.addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      e.target.value = "";
+      showToast("Choose a file smaller than 20 MB.", true);
+      return;
+    }
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (isPdf) {
+      fileStatusEl.textContent = "Extracting PDF + OCR…";
+      try {
+        const headers = { "Content-Type": "application/pdf", "X-Filename": encodeURIComponent(file.name) };
+        if (state.actorId && state.appEnv !== "production") headers["X-Actor-Id"] = state.actorId;
+        const resp = await fetch("/api/v1/operator/extract-pdf", { method: "POST", headers, body: file });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        descEl.value = data.text || "";
+        fileStatusEl.textContent = `${file.name} (${data.page_count}p, ${data.word_count} words, OCR ${data.ocr_images} img/${data.ocr_pages} pg)`;
+        updateOperatorWordCount();
+        showToast(data.warnings && data.warnings.length ? data.warnings[0] : "PDF + OCR extracted", false);
+      } catch (err) {
+        fileStatusEl.textContent = "";
+        e.target.value = "";
+        showToast(err.message, true);
+      }
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (text.length > 250000) {
+        e.target.value = "";
+        showToast("File exceeds 250,000 characters.", true);
+        return;
+      }
+      descEl.value = text;
+      fileStatusEl.textContent = file.name;
+      updateOperatorWordCount();
+    } catch {
+      showToast("Could not read file.", true);
+    }
+  });
   document.getElementById("btn-new-project").addEventListener("click", () => modal.showModal());
   document.getElementById("btn-cancel-project").addEventListener("click", () => modal.close());
 

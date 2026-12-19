@@ -22,7 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     ARTIFACT_ROOT=/data/artifacts \
     GENERATED_PROJECT_ROOT=/data/generated-projects
 
-RUN groupadd --gid 10001 sdlc \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 sdlc \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin sdlc \
     && mkdir -p /app /data/artifacts /data/generated-projects \
     && chown -R sdlc:sdlc /app /data
