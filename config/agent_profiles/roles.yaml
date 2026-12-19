@@ -1,0 +1,49 @@
+departments:
+  REQUIREMENTS:
+    manager: Requirement Department Manager
+    workers: [Requirement Elicitation and Business Analysis, Documentation Validation and Traceability]
+  PLANNING:
+    manager: Planning Department Manager
+    workers: [Estimation Scheduling and Resource Planning, Risk Dependency and Feasibility]
+  SYSTEM_DESIGN:
+    manager: System Design Department Manager
+    workers: [Architecture and Technology Selection, Database and Data Architecture, API Component and Security Design]
+  DEVELOPMENT:
+    manager: Development Department Manager
+    workers: [Frontend Development, Backend Development, Database Development, Authentication and Security, Integration and Code Review]
+  TESTING:
+    manager: Testing Department Manager
+    workers: [Functional and Requirements Testing, Integration and API Testing, Security Testing, Performance Reliability and Regression]
+  DEPLOYMENT:
+    manager: Deployment Department Manager
+    workers: [Infrastructure CI/CD and Configuration, Release Verification Monitoring and Rollback]
+governance:
+  - Main Manager
+  - Judge-Agent
+instantiated_runtime_roles:
+  - Main Manager
+  - Judge-Agent
+  - Requirement Department Manager
+  - Requirement Elicitation and Business Analysis
+  - Documentation Validation and Traceability
+  - Planning Department Manager
+  - Estimation Scheduling and Resource Planning
+  - Risk Dependency and Feasibility
+  - System Design Department Manager
+  - Architecture and Technology Selection
+  - Database and Data Architecture
+  - API Component and Security Design
+  - Development Department Manager
+  - Frontend Development
+  - Backend Development
+  - Database Development
+  - Authentication and Security
+  - Integration and Code Review
+  - Testing Department Manager
+  - Functional and Requirements Testing
+  - Integration and API Testing
+  - Security Testing
+  - Performance Reliability and Regression
+  - Deployment Department Manager
+  - Infrastructure CI/CD and Configuration
+  - Release Verification Monitoring and Rollback

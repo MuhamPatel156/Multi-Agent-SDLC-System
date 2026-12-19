@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv
+.env
+.artifacts
+.generated-projects
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.uv-cache
+*.db
+*.sqlite
+__pycache__
+*.pyc
+tests
+docs

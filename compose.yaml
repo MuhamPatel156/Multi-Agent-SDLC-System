@@ -1,0 +1,106 @@
+# Optional Docker Compose PostgreSQL service (defaults to host port 5432;
+# set POSTGRES_PORT=5433 or use local PostgreSQL on localhost:5433 directly).
+# To run the full containerized production stack:
+#   docker compose --profile prod up --build -d
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: sdlc
+      POSTGRES_USER: sdlc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-only}
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sdlc -d sdlc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build: .
+    profiles: ["prod"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://sdlc:${POSTGRES_PASSWORD:-local-dev-only}@postgres:5432/sdlc
+      OPERATOR_AUTH_SECRET: ${OPERATOR_AUTH_SECRET:?Set OPERATOR_AUTH_SECRET (min 32 chars)}
+      OPERATOR_API_KEY: ${OPERATOR_API_KEY:?Set OPERATOR_API_KEY (min 16 chars)}
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      OPENAI_ENDPOINT: ${OPENAI_ENDPOINT:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-noreply@localhost}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://127.0.0.1:8000}
+    ports: ["8000:8000"]
+    volumes:
+      - sdlc_artifacts:/data/artifacts
+      - sdlc_generated:/data/generated-projects
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && exec uvicorn multi_agent_sdlc.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-*}"
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  dispatcher:
+    build: .
+    profiles: ["prod"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://sdlc:${POSTGRES_PASSWORD:-local-dev-only}@postgres:5432/sdlc
+    command: ["sdlc", "dispatcher"]
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  worker:
+    build: .
+    profiles: ["prod"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://sdlc:${POSTGRES_PASSWORD:-local-dev-only}@postgres:5432/sdlc
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
+      OPENAI_ENDPOINT: ${OPENAI_ENDPOINT:-}
+    volumes:
+      - sdlc_artifacts:/data/artifacts
+    command: ["sdlc", "worker-loop"]
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    depends_on:
+      - api
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  sdlc_artifacts:
+  sdlc_generated:
+  caddy_data:
+  caddy_config:

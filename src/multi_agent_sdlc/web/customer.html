@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101411">
+  <title>Product Workspace</title>
+  <link rel="stylesheet" href="/static/customer.css">
+</head>
+<body>
+  <section id="auth-screen" class="auth-shell">
+    <header class="auth-top">
+      <a class="brand" href="/"><span class="brand-mark">P</span><span>Product Workspace</span></a>
+      <button class="icon-button theme-toggle" type="button" aria-label="Switch color theme">◐</button>
+    </header>
+    <main class="auth-main">
+      <section class="auth-pitch">
+        <span class="eyebrow">IDEAS MOVE FORWARD HERE</span>
+        <h1>Build something<br><span>worth talking about.</span></h1>
+        <p>Describe your idea in a conversation. Follow every step as your product takes shape.</p>
+        <div class="pitch-orbit" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-core">✦</div><span class="orbit-dot dot-a"></span><span class="orbit-dot dot-b"></span></div>
+        <div class="trust-note"><span>✓</span> Your projects stay connected to your account</div>
+      </section>
+      <section class="auth-card">
+        <div class="auth-card-icon">✦</div><p class="eyebrow">YOUR PRODUCT WORKSPACE</p>
+        <h2 id="auth-title">Welcome back</h2><p id="auth-hint" class="muted">Sign in to continue your projects.</p>
+        <form id="auth-form">
+          <label for="auth-email">Email</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="320">
+          <label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 12 characters" required minlength="12" maxlength="128">
+          <p id="auth-error" class="form-error hidden" role="alert"></p>
+          <button id="auth-submit" class="button primary" type="submit">Sign in <span>→</span></button>
+        </form>
+        <p class="auth-switch-copy"><span id="switch-copy">New here?</span> <button id="auth-switch" class="inline-button" type="button">Create an account</button> · <button id="auth-forgot" class="inline-button" type="button">Forgot password?</button></p>
+        <div id="reset-panel" class="hidden" style="margin-top:12px;border-top:1px solid var(--border, #e2e8f0);padding-top:12px;">
+          <p class="muted" style="font-size:0.85rem;margin-bottom:8px;">Enter your email to request a reset token, or confirm a token you received.</p>
+          <div style="display:flex;gap:6px;margin-bottom:8px;">
+            <button id="reset-request-btn" class="button" type="button">Send reset token</button>
+            <button id="reset-confirm-toggle" class="inline-button" type="button">Have a token?</button>
+          </div>
+          <div id="reset-confirm-box" class="hidden">
+            <label for="reset-token">Reset Token</label><input id="reset-token" type="text" placeholder="Paste reset token" maxlength="256">
+            <label for="reset-new-password">New Password</label><input id="reset-new-password" type="password" placeholder="At least 12 characters" minlength="12" maxlength="128">
+            <button id="reset-confirm-btn" class="button primary" type="button" style="margin-top:8px;">Update password</button>
+          </div>
+        </div>
+        <p class="privacy-note">Passwords are stored as salted hashes. Use a unique password for this local demo.</p>
+      </section>
+    </main>
+    <footer class="auth-footer"><span>Product Workspace</span><span>Clear progress, one stage at a time.</span></footer>
+  </section>
+
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-head"><a class="brand" href="/"><span class="brand-mark">P</span><span>Product Workspace</span></a><button id="collapse-sidebar" class="icon-button mobile-only" type="button" aria-label="Close sidebar">×</button></div>
+      <button id="new-project" class="new-chat" type="button"><span class="new-chat-icon">＋</span><span>Start a new project</span></button>
+      <div class="sidebar-label">YOUR PROJECTS</div><nav id="project-list" class="project-list" aria-label="Your projects"></nav>
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-foot"><div class="avatar" id="avatar">U</div><div class="account-summary"><strong id="account-email">Account</strong><span id="account-verified-status">Customer workspace</span> <button id="verify-email-btn" class="inline-button hidden" type="button">Verify email</button></div><button id="logout" class="icon-button" type="button" aria-label="Sign out">↗</button></div>
+    </aside>
+    <section class="chat-area">
+      <header class="chat-top">
+        <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="Open sidebar">☰</button>
+        <div class="chat-context"><span class="context-mark">✦</span><div><strong id="chat-heading">New project</strong><small id="chat-subheading">Your product, one clear step at a time</small></div></div>
+        <div class="top-actions"><span class="connection"><i></i> Connected</span><button class="icon-button theme-toggle" type="button" aria-label="Switch color theme">◐</button></div>
+      </header>
+      <main id="chat-log" class="chat-log" aria-live="polite">
+        <div id="welcome-chat" class="welcome-chat">
+          <div class="welcome-sparkle">✳</div><p class="eyebrow">LET'S GET STARTED</p>
+          <h1>What would you like<br>to <span>bring to life?</span></h1>
+          <p>Tell me about your idea. I’ll help organize the requirements and show what the delivery team is working on.</p>
+          <div class="suggestions">
+            <button class="suggestion" type="button" data-prompt="I want to build an online shop for football shirts, with a product catalogue, size selection, a shopping cart, and order confirmation."><span>↗</span><div><strong>Build an online shop</strong><small>Catalog, cart, and checkout</small></div></button>
+            <button class="suggestion" type="button" data-prompt="I need a booking app where people can browse available times, make a reservation, and receive a confirmation."><span>◷</span><div><strong>Create a booking app</strong><small>Availability and reservations</small></div></button>
+          </div>
+        </div>
+      </main>
+      <div class="composer-wrap">
+        <form id="composer" class="composer">
+          <input id="product-name" class="project-name-input" type="text" maxlength="200" placeholder="Project name (for example, Football Shirt Shop)" aria-label="Project name">
+          <textarea id="requirements" rows="2" maxlength="4000" placeholder="Describe what you want to build…" aria-label="Describe your project" required></textarea>
+          <div class="composer-bottom"><div class="composer-tools">
+            <button id="attach-file" class="tool-button" type="button"><span>＋</span> Add brief</button><input id="file-input" type="file" accept=".txt,.md,text/plain,text/markdown" class="hidden">
+            <span id="file-name" class="file-name"></span><span class="composer-hint">Don’t include passwords or payment details.</span>
+          </div><button id="send-brief" class="send-button" type="submit" aria-label="Send brief">↑</button></div>
+        </form>
+        <p class="composer-caption">Your team will turn your brief into clear requirements and a delivery plan.</p>
+      </div>
+    </section>
+  </div>
+  <div id="notice" class="notice hidden" role="status"></div>
+  <script src="/static/customer.js" defer></script>
+</body>
+</html>

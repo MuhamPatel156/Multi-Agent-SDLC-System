@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Multi-Agent SDLC — Product Progress Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">SDLC</div>
+      <div>
+        <h1>Multi-Agent SDLC</h1>
+        <p class="brand-sub">Governed 6-Department Software Delivery</p>
+      </div>
+      <span id="pill-provider" class="pill pill-neutral">provider: ...</span>
+      <span id="pill-estop" class="pill pill-ok">running</span>
+    </div>
+
+    <div class="controls-group">
+      <label class="control">
+        <span>Ordered Product</span>
+        <select id="project-select"></select>
+      </label>
+      <button id="btn-new-project" class="btn btn-primary" type="button">+ Order Product</button>
+      <button id="btn-refresh" class="btn" type="button">Refresh</button>
+      <details class="operator-popover">
+        <summary class="btn btn-ghost">Operator Access</summary>
+        <div class="operator-menu">
+          <label class="control">
+            <span>Actor Role</span>
+            <select id="actor-select"></select>
+          </label>
+          <label class="control">
+            <span>X-Actor-Id</span>
+            <input id="actor-input" type="text" placeholder="Paste actor UUID..." />
+          </label>
+          <label class="control">
+            <span>Operator API Key (Prod)</span>
+            <input id="operator-api-key" type="password" placeholder="Required when APP_ENV=production" autocomplete="off" />
+          </label>
+          <div class="inline-actions" style="display:flex;gap:6px;">
+            <button id="btn-operator-login" class="btn btn-primary" type="button">Sign In</button>
+            <button id="btn-operator-logout" class="btn" type="button">Sign Out</button>
+          </div>
+          <small id="operator-auth-status" class="muted">Dev mode (header or session)</small>
+          <button id="btn-estop" class="btn btn-danger" type="button">Emergency Stop</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div id="toast-bar" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <main class="container">
+    <section class="panel product-hero">
+      <div class="panel-head">
+        <div class="product-summary">
+          <div class="product-title-row">
+            <h2 id="project-title">Select or order a product</h2>
+            <span id="project-stage-badge" class="pill pill-neutral">—</span>
+          </div>
+          <p id="project-meta" class="product-desc">Choose an ordered product above or click + Order Product to launch the 6-department SDLC pipeline.</p>
+          <div class="progress-track-wrap" aria-label="Overall SDLC completion">
+            <div class="progress-track">
+              <div id="overall-progress-fill" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <span id="overall-progress-label" class="progress-label">0 / 6 departments approved</span>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button id="btn-start-project" class="btn" type="button">Start Product</button>
+          <button id="btn-start-dept" class="btn" type="button">Run Current Dept</button>
+          <button id="btn-validate" class="btn" type="button">Validate</button>
+          <button id="btn-transition" class="btn btn-primary" type="button">Advance Stage</button>
+          <label class="checkbox-label">
+            <input id="chk-run-sandbox" type="checkbox" checked />
+            <span>Sandbox</span>
+          </label>
+          <button id="btn-build" class="btn" type="button">Export Build</button>
+          <button id="btn-download-zip" class="btn btn-success hidden" type="button">Download Project ZIP</button>
+        </div>
+      </div>
+
+      <div class="diagram-section">
+        <div class="diagram-header">
+          <span class="diagram-label">6-Department SDLC Pipeline Diagram</span>
+          <span class="diagram-hint">Click any department node to inspect its details · Active progress is highlighted</span>
+        </div>
+        <div id="stepper" class="stepper" role="region" aria-label="6-Department SDLC Diagram"></div>
+        <div id="rework-banner" class="rework-banner hidden"></div>
+      </div>
+    </section>
+
+    <section class="overview-grid">
+      <div class="panel details-panel">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Selected Department</span>
+            <h3 id="dept-detail-title">Department Progress &amp; Details</h3>
+          </div>
+          <span id="dept-detail-status" class="pill pill-neutral">—</span>
+        </div>
+        <p id="dept-detail-subtitle" class="detail-subtitle">Select a product and enter an Operator Actor ID (or create a new product) to inspect live department tasks, artifacts, and validation status.</p>
+
+        <div id="dept-kpis" class="kpi-strip"></div>
+
+        <div class="detail-block">
+          <h4>Department Tasks</h4>
+          <div id="dept-tasks-list" class="clean-list"></div>
+        </div>
+
+        <div class="detail-block">
+          <h4>Latest Validation &amp; Deliverables</h4>
+          <div id="dept-validation-summary" class="clean-list"></div>
+        </div>
+      </div>
+
+      <div id="error-section" class="panel error-panel">
+        <div class="panel-head">
+          <div>
+            <span class="eyebrow">Pipeline Health</span>
+            <h3>Errors &amp; Blockers</h3>
+          </div>
+          <span id="error-count-badge" class="pill pill-ok">0 issues</span>
+        </div>
+        <div id="errors-list" class="clean-list">
+          <div class="health-ok-card">No active errors or blockers detected.</div>
+        </div>
+      </div>
+    </section>
+
+    <details id="advanced-panel" class="panel advanced-drawer">
+      <summary class="advanced-summary">
+        <span>Advanced Operator &amp; Governance Controls</span>
+        <span class="muted">Tasks editor, artifacts, rework plans, HITL approvals, builds, messages &amp; audit</span>
+      </summary>
+
+      <div class="advanced-body">
+        <nav class="tabs" role="tablist" aria-label="Workspace Sections">
+          <button class="tab active" role="tab" data-tab="tasks" aria-selected="true" type="button">Tasks &amp; Dependencies</button>
+          <button class="tab" role="tab" data-tab="artifacts" aria-selected="false" type="button">Artifacts</button>
+          <button class="tab" role="tab" data-tab="validations" aria-selected="false" type="button">Validations &amp; Rework</button>
+          <button class="tab" role="tab" data-tab="approvals" aria-selected="false" type="button">HITL Approvals</button>
+          <button class="tab" role="tab" data-tab="builds" aria-selected="false" type="button">Builds &amp; Sandbox</button>
+          <button class="tab" role="tab" data-tab="audit" aria-selected="false" type="button">Messages &amp; Audit</button>
+        </nav>
+
+        <section id="tab-tasks" class="tab-panel active">
+          <div class="grid-two">
+            <div class="panel subpanel">
+              <div class="panel-head">
+                <h3>Tasks</h3>
+                <select id="task-dept-filter">
+                  <option value="ALL">All Departments</option>
+                  <option value="REQUIREMENTS">REQUIREMENTS</option>
+                  <option value="PLANNING">PLANNING</option>
+                  <option value="SYSTEM_DESIGN">SYSTEM_DESIGN</option>
+                  <option value="DEVELOPMENT">DEVELOPMENT</option>
+                  <option value="TESTING">TESTING</option>
+                  <option value="DEPLOYMENT">DEPLOYMENT</option>
+                </select>
+              </div>
+              <div id="tasks-list" class="list-box"></div>
+            </div>
+            <div class="panel subpanel">
+              <h3>Task Action &amp; Dependency</h3>
+              <form id="form-dependency" class="stack-form">
+                <label>Task <select id="dep-task"></select></label>
+                <label>Depends On <select id="dep-target"></select></label>
+                <label>Type
+                  <select id="dep-type">
+                    <option value="FINISH_TO_START">FINISH_TO_START</option>
+                    <option value="BLOCKING">BLOCKING</option>
+                    <option value="INFORMATIONAL">INFORMATIONAL</option>
+                  </select>
+                </label>
+                <button class="btn" type="submit">Add Dependency</button>
+              </form>
+              <hr />
+              <form id="form-task-submit" class="stack-form">
+                <label>Selected Task <input id="submit-task-id" type="text" readonly /></label>
+                <label>Summary <input id="submit-summary" type="text" placeholder="Task output summary" /></label>
+                <label>Result JSON <textarea id="submit-json" rows="4" placeholder='{"evidence": [{"type": "source", "ref": "project.description"}]}'></textarea></label>
+                <div class="action-row">
+                  <button class="btn btn-primary" type="submit">Submit Task</button>
+                  <button id="btn-accept-task" class="btn" type="button">Manager ACCEPT</button>
+                  <button id="btn-revise-task" class="btn" type="button">Manager REVISE</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-artifacts" class="tab-panel">
+          <div class="grid-two">
+            <div class="panel subpanel">
+              <h3>Project Artifacts</h3>
+              <div id="artifacts-list" class="list-box"></div>
+              <hr />
+              <form id="form-artifact-create" class="stack-form">
+                <label>Logical Name <input id="art-name" type="text" placeholder="requirements-spec.md" /></label>
+                <label>Type <input id="art-type" type="text" value="requirements" /></label>
+                <label>Content <textarea id="art-content" rows="4" placeholder="Artifact content..."></textarea></label>
+                <button class="btn btn-primary" type="submit">Create Artifact Version</button>
+              </form>
+            </div>
+            <div class="panel subpanel">
+              <h3>Artifact Content Preview</h3>
+              <pre id="artifact-preview" class="code-box">Select an artifact to preview its latest immutable version.</pre>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-validations" class="tab-panel">
+          <div class="grid-two">
+            <div class="panel subpanel">
+              <h3>Validation Runs</h3>
+              <div id="validations-list" class="list-box"></div>
+            </div>
+            <div class="panel subpanel">
+              <h3>Judge &amp; Rework Plans</h3>
+              <form id="form-rework-create" class="stack-form">
+                <label>Task IDs (comma-separated) <input id="rework-tasks" type="text" placeholder="task-uuid-1,task-uuid-2" /></label>
+                <label>Dependencies JSON <input id="rework-deps" type="text" value="{}" /></label>
+                <button class="btn" type="submit">Create Rework Plan</button>
+              </form>
+              <div id="rework-list" class="list-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-approvals" class="tab-panel">
+          <div class="grid-two">
+            <div class="panel subpanel">
+              <h3>Request High-Impact Approval</h3>
+              <form id="form-approval-request" class="stack-form">
+                <label>Action Type
+                  <select id="app-action-type">
+                    <option value="PRODUCTION_DEPLOYMENT">PRODUCTION_DEPLOYMENT</option>
+                    <option value="DESTRUCTIVE_DATABASE_CHANGE">DESTRUCTIVE_DATABASE_CHANGE</option>
+                    <option value="SECURITY_POLICY_CHANGE">SECURITY_POLICY_CHANGE</option>
+                    <option value="PRIVILEGED_ACCESS">PRIVILEGED_ACCESS</option>
+                    <option value="SENSITIVE_DATA_EXPORT">SENSITIVE_DATA_EXPORT</option>
+                  </select>
+                </label>
+                <label>Target Resource ID <input id="app-resource-id" type="text" placeholder="project or resource UUID" /></label>
+                <label>Target Version (e.g. Validation ID) <input id="app-target-version" type="text" /></label>
+                <label>Approver Actor ID <input id="app-approver-id" type="text" /></label>
+                <button class="btn btn-primary" type="submit">Request Approval</button>
+              </form>
+            </div>
+            <div class="panel subpanel">
+              <h3>Pending Approvals (human_admin)</h3>
+              <div id="approvals-list" class="list-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-builds" class="tab-panel">
+          <div class="panel subpanel">
+            <h3>Materialized Builds &amp; Sandbox Reports</h3>
+            <div id="builds-list" class="list-box"></div>
+          </div>
+        </section>
+
+        <section id="tab-audit" class="tab-panel">
+          <div class="grid-two">
+            <div class="panel subpanel">
+              <h3>Messages &amp; Outbox</h3>
+              <div id="messages-list" class="list-box"></div>
+            </div>
+            <div class="panel subpanel">
+              <div class="panel-head">
+                <h3>Immutable Audit Log</h3>
+                <select id="audit-decision-filter">
+                  <option value="">All</option>
+                  <option value="ALLOW">ALLOW</option>
+                  <option value="DENY">DENY</option>
+                </select>
+              </div>
+              <div id="audit-list" class="list-box"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </details>
+  </main>
+
+  <dialog id="modal-new-project">
+    <form id="form-new-project" method="dialog" class="stack-form">
+      <h3>Order New Software Product</h3>
+      <label>Product Name <input id="new-proj-name" type="text" required placeholder="e.g. Customer Inventory Portal" /></label>
+      <label>Customer Requirements / Description <textarea id="new-proj-desc" rows="4" required placeholder="Describe the software product you want the 6 departments to build..."></textarea></label>
+      <div class="action-row">
+        <button id="btn-cancel-project" class="btn" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Order &amp; Initialize</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

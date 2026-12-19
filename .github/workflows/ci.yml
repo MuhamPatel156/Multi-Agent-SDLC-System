@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: test
+      LLM_PROVIDER: mock
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Format check
+        run: ruff format --check src tests
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Type check
+        run: mypy src --check-untyped-defs
+
+      - name: Bytecode compile
+        run: python -m compileall -q src tests
+
+      - name: JavaScript syntax check
+        run: |
+          node --check src/multi_agent_sdlc/web/app.js
+          node --check src/multi_agent_sdlc/web/customer.js
+
+      - name: Run test suite
+        run: pytest -q
