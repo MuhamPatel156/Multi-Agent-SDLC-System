@@ -196,10 +196,47 @@ def create_project_zip(
     try:
         with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             rel_names = [rel_posix for _, rel_posix in files_to_pack]
-            if not any(r.casefold() == "readme.md" for r in rel_names):
+            lower_names = {r.casefold() for r in rel_names}
+            if "readme.md" not in lower_names:
                 zf.writestr(
                     f"{slug}/README.md",
                     _generated_readme(project_name, project_description, build_id, rel_names),
+                )
+            has_py = any(r.endswith(".py") for r in lower_names)
+            if has_py and "requirements.txt" not in lower_names:
+                reqs = ["fastapi>=0.115", "uvicorn[standard]>=0.32", "pydantic>=2.9"]
+                if any(r.startswith("tests/") for r in lower_names):
+                    reqs.extend(["pytest>=8.0", "httpx>=0.27"])
+                zf.writestr(f"{slug}/requirements.txt", "\n".join(reqs) + "\n")
+            if has_py and "dockerfile" not in lower_names:
+                entry = (
+                    "integration.main:app"
+                    if "integration/main.py" in lower_names
+                    else "backend.app:app"
+                )
+                zf.writestr(
+                    f"{slug}/Dockerfile",
+                    (
+                        "FROM python:3.13-slim\n"
+                        "ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1\n"
+                        "RUN useradd --uid 10001 --create-home appuser\n"
+                        "WORKDIR /app\n"
+                        "COPY requirements.txt ./\n"
+                        "RUN pip install --no-cache-dir -r requirements.txt\n"
+                        "COPY --chown=appuser:appuser . .\n"
+                        "USER appuser\n"
+                        "EXPOSE 8000\n"
+                        f'CMD ["uvicorn", "{entry}", "--host", "0.0.0.0", "--port", "8000"]\n'
+                    ),
+                )
+            if ".env.example" not in lower_names:
+                zf.writestr(
+                    f"{slug}/.env.example",
+                    (
+                        "# Copy to .env and fill in values for your environment.\n"
+                        "DATABASE_URL=sqlite:///./app.db\n"
+                        "APP_ENV=development\n"
+                    ),
                 )
             for src_file, rel_posix in files_to_pack:
                 zf.write(src_file, f"{slug}/{rel_posix}")

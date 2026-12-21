@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#050812" />
+  <title>AetherForge — Autonomous Multi-Agent SDLC Platform</title>
+  <link rel="stylesheet" href="/static/aetherforge.css?v=6" />
+</head>
+<body>
+  <!-- =========================================================
+       VIEW 01: AUTH — Split-Screen Login & Registration
+       ========================================================= -->
+  <section id="auth-screen" class="af-auth hidden" aria-label="Authentication">
+    <div class="af-auth-grid">
+      <div class="af-auth-card glass">
+        <div class="af-brand-lockup">
+          <svg class="af-logo-mark" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="afLogoGradAuth" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#22d3ee" />
+                <stop offset="100%" stop-color="#a78bfa" />
+              </linearGradient>
+            </defs>
+            <path d="M20 4 33 17 20 30 7 17Z" fill="none" stroke="url(#afLogoGradAuth)" stroke-width="3.2" stroke-linejoin="round"/>
+            <path d="M13 20 20 27 27 20 20 13Z" fill="url(#afLogoGradAuth)" opacity="0.28"/>
+            <path d="M20 10 33 23 20 36 7 23Z" fill="none" stroke="url(#afLogoGradAuth)" stroke-width="2.4" stroke-linejoin="round" opacity="0.72"/>
+          </svg>
+          <div>
+            <div class="af-wordmark">AETHER<span>FORGE</span></div>
+            <div class="af-wordmark-sub">Autonomous Multi-Agent SDLC Platform</div>
+          </div>
+        </div>
+
+        <div class="af-auth-tabs" role="tablist">
+          <button id="auth-tab-register" class="af-auth-tab active" type="button" role="tab">Create Account</button>
+          <button id="auth-tab-login" class="af-auth-tab" type="button" role="tab">Sign In</button>
+        </div>
+
+        <h2 id="auth-heading">Get started with AetherForge</h2>
+        <p id="auth-sub" class="af-muted">Build and deliver custom websites via our 6-stage autonomous AI agent swarm.</p>
+
+        <form id="auth-form" class="af-auth-form">
+          <div id="auth-register-fields" class="af-form-grid">
+            <label class="af-field">
+              <span>Full Name</span>
+              <input id="auth-name" type="text" maxlength="160" placeholder="Elena Vance" autocomplete="name" />
+            </label>
+            <label class="af-field">
+              <span>Work Email</span>
+              <input id="auth-email-reg" type="email" maxlength="320" placeholder="you@company.com" autocomplete="email" />
+            </label>
+            <label class="af-field">
+              <span>Company / Project Name</span>
+              <input id="auth-company" type="text" maxlength="200" placeholder="Your Project Co." />
+            </label>
+            <label class="af-field">
+              <span>Password</span>
+              <div class="af-pw-wrap">
+                <input id="auth-pw-reg" type="password" minlength="12" maxlength="128" placeholder="At least 12 characters" autocomplete="new-password" />
+                <button class="af-pw-eye" type="button" data-target="auth-pw-reg" aria-label="Toggle password">👁</button>
+              </div>
+            </label>
+            <label class="af-field af-span-2">
+              <span>Role</span>
+              <select id="auth-role">
+                <option>Founder / Product Owner</option>
+                <option>Engineering Lead</option>
+                <option>Agency Owner</option>
+                <option>Developer / Architect</option>
+              </select>
+            </label>
+            <label class="af-field af-span-2">
+              <span>Agent Swarm Objective <small class="af-muted">(optional — auto-starts your first project)</small></span>
+              <input id="auth-objective" type="text" maxlength="4000" placeholder="e.g. Specialty coffee e-commerce & roastery website with client portal" />
+            </label>
+            <label class="af-check af-span-2">
+              <input id="auth-sla" type="checkbox" checked />
+              <span>I agree to local workspace terms &amp; human-in-the-loop release guardrails</span>
+            </label>
+          </div>
+
+          <div id="auth-login-fields" class="af-form-grid hidden">
+            <label class="af-field af-span-2">
+              <span>Email</span>
+              <input id="auth-email-login" type="email" maxlength="320" placeholder="you@company.com" autocomplete="email" />
+            </label>
+            <label class="af-field af-span-2">
+              <span>Password</span>
+              <div class="af-pw-wrap">
+                <input id="auth-pw-login" type="password" maxlength="128" placeholder="Enter your password" autocomplete="current-password" />
+                <button class="af-pw-eye" type="button" data-target="auth-pw-login" aria-label="Toggle password">👁</button>
+              </div>
+            </label>
+            <div class="af-span-2 af-auth-req">
+              <strong>Account requirements:</strong> Valid email · 12–128 char password · Salted hash storage
+            </div>
+          </div>
+
+          <p id="auth-error" class="af-error hidden" role="alert"></p>
+
+          <button id="auth-submit" class="af-btn af-btn-gradient af-btn-lg af-w-full" type="submit">
+            <span>Deploy Your Agent Swarm</span>
+          </button>
+        </form>
+
+        <div class="af-oauth-row">
+          <button id="oauth-github" class="af-btn af-btn-glass" type="button" title="Requires GitHub OAuth credentials">
+            <span>GitHub OAuth</span> <small class="af-muted">(Not configured)</small>
+          </button>
+          <button id="oauth-google" class="af-btn af-btn-glass" type="button" title="Requires Google OAuth credentials">
+            <span>Google OAuth</span> <small class="af-muted">(Not configured)</small>
+          </button>
+        </div>
+
+        <p class="af-auth-foot">
+          <span id="auth-switch-hint">Already have an account?</span>
+          <button id="auth-switch-btn" class="af-link" type="button">Sign in</button>
+          ·
+          <button id="auth-reset-btn" class="af-link" type="button">Forgot password?</button>
+        </p>
+
+        <div id="auth-reset-box" class="af-reset-box hidden">
+          <input id="reset-email" type="email" placeholder="Your account email" />
+          <div class="af-row-gap">
+            <button id="reset-send" class="af-btn af-btn-glass" type="button">Send reset token</button>
+            <button id="reset-toggle-confirm" class="af-link" type="button">Have token?</button>
+          </div>
+          <div id="reset-confirm-fields" class="hidden af-stack-sm">
+            <input id="reset-token" type="text" placeholder="Paste reset token" />
+            <input id="reset-new-pw" type="password" minlength="12" placeholder="New password (12+ chars)" />
+            <button id="reset-apply" class="af-btn af-btn-gradient" type="button">Update password</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="af-auth-showcase" aria-hidden="true">
+        <div class="af-auth-hero-pill"><i class="af-dot-live"></i><span><strong>6 Autonomous SDLC Agents</strong> · ReqBot → PlanBot → ArchBot → DevBot → TestBot → DeliverBot</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIN WORKSPACE SHELL (Pages 02–10)
+       ========================================================= -->
+  <div id="app-shell" class="af-shell hidden">
+    <!-- Topbar -->
+    <header class="af-topbar">
+      <div class="af-top-left">
+        <button id="sidebar-toggle" class="af-icon-btn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button>
+        <a href="#dashboard" class="af-top-brand">
+          <svg class="af-logo-sm" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="afLogoGradTop" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#22d3ee" />
+                <stop offset="100%" stop-color="#a78bfa" />
+              </linearGradient>
+            </defs>
+            <path d="M20 4 33 17 20 30 7 17Z" fill="none" stroke="url(#afLogoGradTop)" stroke-width="3.6" stroke-linejoin="round"/>
+            <path d="M20 11 33 24 20 36 7 24Z" fill="none" stroke="url(#afLogoGradTop)" stroke-width="2.6" stroke-linejoin="round" opacity="0.72"/>
+          </svg>
+          <span class="af-wordmark sm">AETHER<span>FORGE</span></span>
+        </a>
+        <span class="af-crumb-sep">/</span>
+        <span id="crumb-project" class="af-crumb">Workspace</span>
+        <span class="af-crumb-sep">/</span>
+        <span id="crumb-page" class="af-crumb strong">SDLC Orchestrator</span>
+        <span id="top-pipeline-pill" class="af-status-pill"><i class="af-dot-live"></i><span id="top-pipeline-text">Loading…</span></span>
+      </div>
+
+      <div class="af-top-center">
+        <div class="af-search-wrap">
+          <input id="global-search" type="search" placeholder="Search agents, artifacts, projects… (Ctrl+K)" aria-label="Search workspace" />
+        </div>
+      </div>
+
+      <div class="af-top-right">
+        <button id="btn-live-logs" class="af-btn af-btn-glass af-btn-sm" type="button">Logs</button>
+        <button id="btn-deliver-client" class="af-btn af-btn-gradient af-btn-sm" type="button">Deliver</button>
+        <div class="af-profile-menu-wrap">
+          <button id="btn-profile-menu" class="af-profile-trigger" type="button" aria-expanded="false" aria-haspopup="menu">
+            <span id="top-avatar" class="af-avatar sm">U</span>
+            <span id="top-user-name" class="af-top-user-name">Account</span>
+            <span class="af-chev">▾</span>
+          </button>
+          <div id="profile-dropdown" class="af-profile-dropdown hidden" role="menu">
+            <div class="af-pd-head">
+              <strong id="pd-name">Account</strong>
+              <small id="pd-email">—</small>
+            </div>
+            <button type="button" class="af-pd-item" data-pd-go="profile">My Profile &amp; Account</button>
+            <button type="button" class="af-pd-item" data-pd-go="billing">Subscriptions &amp; Billing</button>
+            <a class="af-pd-item" href="/operator">Operator Console ↗</a>
+            <div class="af-pd-sep"></div>
+            <button type="button" class="af-pd-item danger" id="btn-logout">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="af-body">
+      <!-- Left Glass Navigation Sidebar -->
+      <aside id="af-sidebar" class="af-sidebar">
+        <div class="af-proj-switch">
+          <select id="project-select" aria-label="Active project"></select>
+        </div>
+
+        <nav class="af-nav" aria-label="Primary navigation">
+          <button class="af-nav-item active" data-view="dashboard" type="button"><span class="af-nav-ico">⊞</span><span>Dashboard</span></button>
+          <button class="af-nav-item" data-view="chat" type="button"><span class="af-nav-ico">◎</span><span>Agent Chat</span></button>
+          <button class="af-nav-item" data-view="artifacts" type="button"><span class="af-nav-ico">&lt;/&gt;</span><span>Artifacts &amp; Code</span></button>
+          <button class="af-nav-item" data-view="projects" type="button"><span class="af-nav-ico">▤</span><span>Previous Projects</span></button>
+          <button class="af-nav-item" data-view="billing" type="button"><span class="af-nav-ico">▭</span><span>Subscriptions &amp; Billing</span></button>
+          <div class="af-nav-divider">ADVANCED</div>
+          <button class="af-nav-item" data-view="swarm" type="button"><span class="af-nav-ico">⚙</span><span>Swarm Customization</span></button>
+          <button class="af-nav-item" data-view="observability" type="button"><span class="af-nav-ico">∿</span><span>Observability &amp; Analytics</span></button>
+          <button class="af-nav-item" data-view="ide" type="button"><span class="af-nav-ico">⌘</span><span>Sandbox IDE</span></button>
+          <button class="af-nav-item" data-view="handover" type="button"><span class="af-nav-ico">◈</span><span>Client Portal White-Label</span></button>
+          <button class="af-nav-item" data-view="profile" type="button"><span class="af-nav-ico">◉</span><span>My Profile</span></button>
+        </nav>
+
+        <button id="btn-new-project" class="af-btn af-btn-gradient af-w-full af-new-proj-btn" type="button">＋ New Project</button>
+
+        <button id="sf-profile-card" class="af-sidebar-foot" type="button" title="Open My Profile">
+          <span id="sf-avatar" class="af-avatar">U</span>
+          <div class="af-sf-email">
+            <strong id="sf-name">Account</strong>
+            <small id="sf-email">—</small>
+            <span id="sf-status-sub" class="af-sf-sub">6 Agents Active</span>
+          </div>
+        </button>
+      </aside>
+
+      <!-- Main View Stage -->
+      <main id="af-main" class="af-main" tabindex="-1">
+        <div id="af-view-root" class="af-view-root"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- New Project Modal (supports 20,000+ words & PDF/OCR!) -->
+  <dialog id="new-project-modal" class="af-modal glass">
+    <form id="new-project-form" method="dialog" class="af-stack">
+      <div class="af-modal-head">
+        <h3>Start a New Autonomous Build</h3>
+        <button id="np-close" class="af-icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+      <label class="af-field">
+        <span>Project Name</span>
+        <input id="np-name" type="text" required maxlength="200" placeholder="e.g. Northwind Commerce Platform" />
+      </label>
+      <label class="af-field">
+        <span>Project Requirements <small id="np-word-count" class="af-muted">0 / 40,000 words</small></span>
+        <textarea id="np-reqs" rows="8" required minlength="20" maxlength="250000" placeholder="Paste full specifications (20,000+ words supported) or attach a PDF with OCR below…"></textarea>
+      </label>
+      <div class="af-row-gap af-wrap">
+        <button id="np-attach" class="af-btn af-btn-glass" type="button">＋ Attach PDF / TXT / MD (OCR supported)</button>
+        <input id="np-file" type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" class="hidden" />
+        <span id="np-file-label" class="af-muted"></span>
+      </div>
+      <div class="af-modal-actions">
+        <button id="np-cancel" class="af-btn af-btn-glass" type="button">Cancel</button>
+        <button id="np-submit" class="af-btn af-btn-gradient" type="submit">Launch 6-Agent Swarm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Live Logs Modal -->
+  <dialog id="logs-modal" class="af-modal af-modal-wide glass">
+    <div class="af-modal-head">
+      <h3>Live Execution &amp; Audit Logs</h3>
+      <button id="logs-close" class="af-icon-btn" type="button" aria-label="Close">×</button>
+    </div>
+    <pre id="logs-body" class="af-terminal-pre">Loading…</pre>
+  </dialog>
+
+  <!-- Full-Screen Preview Modal -->
+  <dialog id="preview-modal" class="af-modal af-modal-full glass">
+    <div class="af-modal-head">
+      <div class="af-row-gap">
+        <h3>Sandboxed Live Preview</h3>
+        <div class="af-seg">
+          <button type="button" class="af-seg-btn active" data-vp="100%">Desktop</button>
+          <button type="button" class="af-seg-btn" data-vp="768px">Tablet</button>
+          <button type="button" class="af-seg-btn" data-vp="390px">Mobile</button>
+        </div>
+      </div>
+      <div class="af-row-gap">
+        <a id="preview-dl-link" class="af-btn af-btn-glass af-btn-sm" href="#" download>Download ZIP</a>
+        <button id="preview-close" class="af-icon-btn" type="button" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div class="af-preview-stage">
+      <iframe id="preview-modal-iframe" sandbox="allow-scripts" title="Sandboxed Website Preview"></iframe>
+    </div>
+  </dialog>
+
+  <div id="af-toast" class="af-toast hidden" role="status"></div>
+  <script src="/static/aetherforge.js?v=7" defer></script>
+</body>
+</html>

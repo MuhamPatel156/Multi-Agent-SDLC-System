@@ -11,13 +11,14 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from multi_agent_sdlc.api.aetherforge import router as aetherforge_router
 from multi_agent_sdlc.api.schemas import (
     ActorOut,
     ApprovalDecision,
@@ -29,6 +30,7 @@ from multi_agent_sdlc.api.schemas import (
     ArtifactVersionOut,
     ClarificationInput,
     ClarificationReply,
+    CustomerHumanReviewInput,
     CustomerLogin,
     CustomerPasswordResetConfirm,
     CustomerPasswordResetRequest,
@@ -65,6 +67,7 @@ from multi_agent_sdlc.database.session import engine, get_db
 from multi_agent_sdlc.documents.pdf_extractor import PdfExtractionError, extract_pdf_text_and_ocr
 from multi_agent_sdlc.domain.models import (
     Actor,
+    AgentRun,
     Approval,
     Artifact,
     ArtifactVersion,
@@ -75,6 +78,7 @@ from multi_agent_sdlc.domain.models import (
     Message,
     Project,
     ProjectBuild,
+    Review,
     ReworkPlan,
     ReworkPlanTask,
     Submission,
@@ -83,6 +87,7 @@ from multi_agent_sdlc.domain.models import (
     TaskAssignment,
     TaskAttempt,
     ValidationRun,
+    WorkflowEvent,
     WorkPackage,
 )
 from multi_agent_sdlc.domain.services import (
@@ -119,6 +124,7 @@ from multi_agent_sdlc.orchestration.project_builder import (
     ensure_completed_project_zip,
     verify_existing_build,
 )
+from multi_agent_sdlc.orchestration.state_transitions import transition_department
 from multi_agent_sdlc.security.customer_auth import (
     SESSION_COOKIE,
     consume_customer_token,
@@ -160,6 +166,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Multi-Agent SDLC Platform", version="0.1.0", lifespan=lifespan)
+app.include_router(aetherforge_router)
 api_logger = logging.getLogger("multi_agent_sdlc.api")
 
 _cors_origins = get_settings().parsed_cors_origins()
@@ -179,7 +186,11 @@ if WEB_DIR.is_dir():
 
 @app.get("/", include_in_schema=False)
 @app.get("/customer", include_in_schema=False)
+@app.get("/app", include_in_schema=False)
 def customer_index():
+    af_path = WEB_DIR / "aetherforge.html"
+    if af_path.is_file():
+        return FileResponse(af_path)
     path = WEB_DIR / "customer.html"
     if not path.is_file():
         raise HTTPException(404, "Customer portal assets not found")
@@ -264,11 +275,14 @@ async def request_trace(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = trace_id
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
+    is_preview = path.startswith("/api/v1/customer/projects/") and "/preview" in path
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if is_preview else "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif path.startswith("/static/") or path in {"/", "/app", "/customer", "/operator", "/ui"}:
+        response.headers["Cache-Control"] = "no-cache"
     if settings.app_env.lower() == "production":
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     api_logger.info(
@@ -549,12 +563,28 @@ def register_customer(
     validate_same_origin(request)
     if db.scalar(select(CustomerAccount).where(CustomerAccount.email == body.email)):
         raise HTTPException(409, "An account with this email already exists.")
-    account = CustomerAccount(email=body.email, password_hash=password_hash(body.password))
+    account = CustomerAccount(
+        email=body.email,
+        password_hash=password_hash(body.password),
+        full_name=(body.full_name or "").strip() or None,
+        company_name=(body.company_name or "").strip() or None,
+        role=(body.role or "").strip() or None,
+    )
     db.add(account)
     try:
         db.flush()
         token = issue_session(db, account)
         verify_token = issue_customer_token(db, account, "EMAIL_VERIFY", ttl_minutes=60)
+        created_project_id: str | None = None
+        if body.objective and len(body.objective.strip()) >= 20:
+            proj_name = (body.company_name or "").strip() or "My AetherForge Project"
+            proj, _identities = create_project(
+                db,
+                proj_name[:200],
+                body.objective.strip(),
+            )
+            proj.customer_account_id = account.id
+            created_project_id = proj.id
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -562,7 +592,7 @@ def register_customer(
     public_url = get_settings().app_public_url.rstrip("/")
     send_email(
         account.email,
-        "Verify your Multi-Agent SDLC email",
+        "Verify your AetherForge email",
         (
             "Use this verification token to confirm your email address:\n\n"
             f"Token: {verify_token}\n"
@@ -573,8 +603,12 @@ def register_customer(
     return {
         "customer": {
             "email": account.email,
+            "full_name": account.full_name,
+            "company_name": account.company_name,
+            "role": account.role,
             "email_verified": account.email_verified_at is not None,
-        }
+        },
+        "project_id": created_project_id,
     }
 
 
@@ -596,7 +630,15 @@ def login_customer(
     token = issue_session(db, account)
     db.commit()
     _set_customer_cookie(response, token)
-    return {"customer": {"email": account.email}}
+    return {
+        "customer": {
+            "email": account.email,
+            "full_name": account.full_name,
+            "company_name": account.company_name,
+            "role": account.role,
+            "email_verified": account.email_verified_at is not None,
+        }
+    }
 
 
 @app.post("/api/v1/customer/auth/logout", status_code=204)
@@ -630,6 +672,9 @@ def current_customer(account: CustomerAccount = Depends(require_customer)):
     return {
         "customer": {
             "email": account.email,
+            "full_name": account.full_name,
+            "company_name": account.company_name,
+            "role": account.role,
             "email_verified": account.email_verified_at is not None,
         }
     }
@@ -796,7 +841,10 @@ def list_customer_projects(
 ):
     projects = db.scalars(
         select(Project)
-        .where(Project.customer_account_id == account.id)
+        .where(
+            Project.customer_account_id == account.id,
+            Project.status != "REMOVED",
+        )
         .order_by(Project.updated_at.desc())
     ).all()
     return {
@@ -853,7 +901,7 @@ def get_customer_project(
 ):
     """Read-only status; owned projects require the matching customer account."""
     project = db.get(Project, project_id)
-    if not project:
+    if not project or project.status == "REMOVED":
         raise HTTPException(404, "Project not found. Check the tracking code and try again.")
     if project.customer_account_id and (
         account is None or account.id != project.customer_account_id
@@ -870,8 +918,302 @@ def get_customer_project(
         (item for item in departments if item.department_code == project.current_stage), None
     )
     work = project_tasks(db, project_id, project.current_stage)
+    dept_by_id = {d.id: d for d in departments}
+
+    # Fetch all tasks across all 6 departments so the customer sees every step.
+    all_task_rows = db.execute(
+        select(Task, WorkPackage.department_id)
+        .join(WorkPackage, Task.work_package_id == WorkPackage.id)
+        .join(Department, WorkPackage.department_id == Department.id)
+        .where(Department.project_id == project_id)
+        .order_by(Department.sequence, Task.created_at)
+    ).all()
+    all_task_ids = [t.id for t, _did in all_task_rows]
+
+    assignments_by_task: dict[str, TaskAssignment] = {}
+    attempts_by_task: dict[str, list[TaskAttempt]] = {}
+    runs_by_task: dict[str, list[AgentRun]] = {}
+    subs_by_attempt: dict[str, Submission] = {}
+    reviews_by_sub: dict[str, list[Review]] = {}
+    if all_task_ids:
+        for asg in db.scalars(
+            select(TaskAssignment).where(
+                TaskAssignment.task_id.in_(all_task_ids),
+                TaskAssignment.ended_at.is_(None),
+            )
+        ).all():
+            assignments_by_task[asg.task_id] = asg
+        all_attempts = list(
+            db.scalars(
+                select(TaskAttempt)
+                .where(TaskAttempt.task_id.in_(all_task_ids))
+                .order_by(TaskAttempt.attempt_number)
+            ).all()
+        )
+        attempt_ids = [a.id for a in all_attempts]
+        for att in all_attempts:
+            attempts_by_task.setdefault(att.task_id, []).append(att)
+        for run in db.scalars(
+            select(AgentRun).where(AgentRun.task_id.in_(all_task_ids)).order_by(AgentRun.started_at)
+        ).all():
+            if run.task_id is not None:
+                runs_by_task.setdefault(run.task_id, []).append(run)
+        if attempt_ids:
+            all_subs = list(
+                db.scalars(select(Submission).where(Submission.attempt_id.in_(attempt_ids))).all()
+            )
+            sub_ids = [s.id for s in all_subs]
+            for s in all_subs:
+                subs_by_attempt[s.attempt_id] = s
+            if sub_ids:
+                for rev in db.scalars(
+                    select(Review)
+                    .where(Review.submission_id.in_(sub_ids))
+                    .order_by(Review.reviewed_at)
+                ).all():
+                    reviews_by_sub.setdefault(rev.submission_id, []).append(rev)
+
+    # Validation runs per department
+    all_validations = list(
+        db.scalars(
+            select(ValidationRun)
+            .where(ValidationRun.department_id.in_(list(dept_by_id.keys())))
+            .order_by(ValidationRun.created_at)
+        ).all()
+        if dept_by_id
+        else []
+    )
+    latest_val_by_dept: dict[str, ValidationRun] = {}
+    for v in all_validations:
+        latest_val_by_dept[v.department_id] = v
+
+    # Rework plans and builds
+    rework_plans = list(
+        db.scalars(
+            select(ReworkPlan)
+            .where(ReworkPlan.project_id == project_id)
+            .order_by(ReworkPlan.created_at)
+        ).all()
+    )
+    builds = list(
+        db.scalars(
+            select(ProjectBuild)
+            .where(ProjectBuild.project_id == project_id)
+            .order_by(ProjectBuild.created_at)
+        ).all()
+    )
+    wf_events = list(
+        db.scalars(
+            select(WorkflowEvent)
+            .where(WorkflowEvent.project_id == project_id)
+            .order_by(WorkflowEvent.created_at)
+        ).all()
+    )
+
+    # Build customer-safe per-step rows & chronological timeline (no actor IDs/secrets)
+    all_steps: list[dict] = []
+    timeline: list[dict] = [
+        {
+            "timestamp": project.created_at.isoformat(),
+            "kind": "project",
+            "stage": "REQUIREMENTS",
+            "title": "Project created",
+            "detail": f"Received brief ({len((project.description or '').split()):,} words).",
+            "status": "DONE",
+        }
+    ]
+    for ev in wf_events:
+        timeline.append(
+            {
+                "timestamp": ev.created_at.isoformat(),
+                "kind": "stage",
+                "stage": ev.to_stage,
+                "title": f"Moved from {ev.from_stage.replace('_', ' ').title()} to "
+                f"{ev.to_stage.replace('_', ' ').title()}",
+                "detail": "Quality checks passed and the next stage opened.",
+                "status": "DONE",
+            }
+        )
+
+    for task, dept_id in all_task_rows:
+        dept = dept_by_id.get(dept_id)
+        dept_code = dept.department_code if dept else project.current_stage
+        asg_row = assignments_by_task.get(task.id)
+        atts = attempts_by_task.get(task.id, [])
+        runs = runs_by_task.get(task.id, [])
+        latest_att = atts[-1] if atts else None
+        latest_sub = subs_by_attempt.get(latest_att.id) if latest_att else None
+        latest_revs = reviews_by_sub.get(latest_sub.id, []) if latest_sub else []
+        latest_rev = latest_revs[-1] if latest_revs else None
+        latest_run = runs[-1] if runs else None
+        duration_s = (
+            round(latest_run.latency_ms / 1000, 1)
+            if latest_run and latest_run.latency_ms is not None
+            else None
+        )
+        all_steps.append(
+            {
+                "id": task.id,
+                "department": dept_code,
+                "title": task.title,
+                "status": task.status,
+                "delivery_status": asg_row.delivery_status if asg_row else None,
+                "attempt_count": task.attempt_count,
+                "duration_seconds": duration_s,
+                "summary": (latest_sub.summary or "")[:240] if latest_sub else "",
+                "review_decision": latest_rev.decision if latest_rev else None,
+                "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+            }
+        )
+        for att in atts:
+            if att.started_at:
+                timeline.append(
+                    {
+                        "timestamp": att.started_at.isoformat(),
+                        "kind": "task_start",
+                        "stage": dept_code,
+                        "title": f"Started: {task.title}",
+                        "detail": f"Attempt #{att.attempt_number}",
+                        "status": "ACTIVE" if att.status == "RUNNING" else "DONE",
+                    }
+                )
+            sub = subs_by_attempt.get(att.id)
+            if sub and sub.created_at:
+                timeline.append(
+                    {
+                        "timestamp": sub.created_at.isoformat(),
+                        "kind": "submission",
+                        "stage": dept_code,
+                        "title": f"Finished work: {task.title}",
+                        "detail": (sub.summary or "Draft submitted for review.")[:180],
+                        "status": "DONE",
+                    }
+                )
+                for rev in reviews_by_sub.get(sub.id, []):
+                    timeline.append(
+                        {
+                            "timestamp": rev.reviewed_at.isoformat(),
+                            "kind": "review",
+                            "stage": dept_code,
+                            "title": f"Reviewed ({rev.decision}): {task.title}",
+                            "detail": (rev.feedback or "")[:160],
+                            "status": "DONE" if rev.decision == "ACCEPT" else "WARN",
+                        }
+                    )
+
+    for v in all_validations:
+        dept = dept_by_id.get(v.department_id)
+        dept_code = dept.department_code if dept else ""
+        findings = [f for f in (v.findings or []) if isinstance(f, dict)]
+        issue_count = sum(1 for f in findings if f.get("status") in {"FAIL", "NEEDS_HUMAN_REVIEW"})
+        timeline.append(
+            {
+                "timestamp": (v.completed_at or v.created_at).isoformat(),
+                "kind": "validation",
+                "stage": dept_code,
+                "title": f"Quality check ({dept_code.replace('_', ' ').title()}): {v.status}",
+                "detail": (
+                    f"{len(findings)} check(s) recorded"
+                    + (f", {issue_count} requiring attention." if issue_count else ".")
+                ),
+                "status": "DONE" if v.status == "PASS" else "WARN",
+            }
+        )
+
+    for plan in rework_plans:
+        timeline.append(
+            {
+                "timestamp": plan.created_at.isoformat(),
+                "kind": "rework",
+                "stage": project.current_stage,
+                "title": f"Rework plan: {plan.status.replace('_', ' ').title()}",
+                "detail": f"Strategy: {plan.strategy}",
+                "status": "DONE" if plan.status == "CLOSED" else "WARN",
+            }
+        )
+
+    for b in builds:
+        sb = b.sandbox_report_json or {}
+        sb_status = sb.get("status") if isinstance(sb, dict) else None
+        timeline.append(
+            {
+                "timestamp": b.created_at.isoformat(),
+                "kind": "build",
+                "stage": "DEVELOPMENT",
+                "title": f"Build exported ({b.build_id[:8]}): {b.status}",
+                "detail": (
+                    f"{len(b.manifest_json or [])} file(s)"
+                    + (f" · Sandbox tests: {sb_status}" if sb_status else "")
+                ),
+                "status": "DONE" if b.status in {"VERIFIED", "MATERIALIZED"} else "WARN",
+            }
+        )
+
+    timeline.sort(key=lambda item: item["timestamp"], reverse=True)
+    timeline = timeline[:60]
+
+    completed_count = sum(1 for s in all_steps if s["status"] == "MANAGER_ACCEPTED")
+    total_count = len(all_steps)
+    percent = int(round((completed_count / total_count) * 100)) if total_count else 0
+
+    current_tasks_pending = [t for t in work if t.status != "MANAGER_ACCEPTED"]
+    if project.status == "RELEASE_READY":
+        next_step = "All stages passed and approved. Your project is ready for release."
+    elif any(t.status == "IN_PROGRESS" for t in current_tasks_pending):
+        running = [t.title for t in current_tasks_pending if t.status == "IN_PROGRESS"]
+        next_step = f"Working now: {', '.join(running[:2])}."
+    elif any(t.status == "UNDER_REVIEW" for t in current_tasks_pending):
+        cnt = sum(1 for t in current_tasks_pending if t.status == "UNDER_REVIEW")
+        next_step = (
+            f"{cnt} task(s) finished and awaiting manager review and quality check "
+            "before advancing."
+        )
+    elif any(
+        assignments_by_task.get(t.id) and assignments_by_task[t.id].delivery_status == "QUEUED"
+        for t in current_tasks_pending
+    ):
+        next_step = "Tasks are queued for dispatch to workers."
+    elif any(t.status in {"ASSIGNED", "READY"} for t in current_tasks_pending):
+        next_step = "Tasks are delivered and waiting for the next available worker."
+    elif current_tasks_pending:
+        next_step = "Waiting on dependencies or review to continue."
+    else:
+        latest_val = latest_val_by_dept.get(current_department.id) if current_department else None
+        if latest_val and latest_val.status == "PASS":
+            next_step = "All tasks accepted and validated — ready to advance to the next stage."
+        elif latest_val:
+            next_step = f"Validation returned {latest_val.status}; review findings to continue."
+        else:
+            next_step = "All tasks accepted — awaiting independent quality validation."
+
+    latest_build = builds[-1] if builds else None
+    current_val = latest_val_by_dept.get(current_department.id) if current_department else None
+    pending_review = None
+    if current_val and current_val.status == "NEEDS_HUMAN_REVIEW":
+        review_findings = [
+            {
+                "check_id": str(f.get("check_id", "")),
+                "severity": str(f.get("severity", "")),
+                "status": str(f.get("status", "")),
+                "description": str(f.get("description", "")),
+            }
+            for f in (current_val.findings or [])
+            if isinstance(f, dict) and f.get("status") in {"NEEDS_HUMAN_REVIEW", "WARNING", "FAIL"}
+        ]
+        pending_review = {
+            "validation_id": current_val.id,
+            "stage": project.current_stage,
+            "status": current_val.status,
+            "findings": review_findings,
+        }
     update_times = [item.updated_at for item in work if item.updated_at is not None]
-    last_update = max(update_times).isoformat() if update_times else project.updated_at.isoformat()
+    if timeline:
+        last_update = timeline[0]["timestamp"]
+    elif update_times:
+        last_update = max(update_times).isoformat()
+    else:
+        last_update = project.updated_at.isoformat()
+
     return {
         "tracking_code": project.id,
         "name": project.name,
@@ -880,11 +1222,499 @@ def get_customer_project(
         "current_department_status": (
             current_department.status if current_department else "NOT_STARTED"
         ),
+        "overall_progress": {
+            "completed_tasks": completed_count,
+            "total_tasks": total_count,
+            "percent": percent,
+        },
+        "next_step": next_step,
         "departments": [
-            {"code": item.department_code, "status": item.status} for item in departments
+            {
+                "code": item.department_code,
+                "status": item.status,
+                "validation_status": (
+                    latest_val_by_dept[item.id].status if item.id in latest_val_by_dept else None
+                ),
+            }
+            for item in departments
         ],
-        "current_work": [{"title": item.title, "status": item.status} for item in work],
+        "current_work": [
+            {
+                "title": item.title,
+                "status": item.status,
+                "delivery_status": (
+                    assignments_by_task[item.id].delivery_status
+                    if item.id in assignments_by_task
+                    else None
+                ),
+                "attempt_count": item.attempt_count,
+            }
+            for item in work
+        ],
+        "all_steps": all_steps,
+        "pending_review": pending_review,
+        "latest_build": (
+            {
+                "build_id": latest_build.build_id,
+                "status": latest_build.status,
+                "file_count": len(latest_build.manifest_json or []),
+                "sandbox_status": (latest_build.sandbox_report_json or {}).get("status"),
+                "download_url": f"/api/v1/customer/projects/{project.id}/download",
+                "preview_url": f"/api/v1/customer/projects/{project.id}/preview/",
+                "files": [
+                    str(item.get("path", ""))
+                    for item in (latest_build.manifest_json or [])
+                    if isinstance(item, dict) and item.get("path")
+                ],
+                "sandbox_checks": [
+                    {
+                        "name": str(c.get("name", "")),
+                        "status": str(c.get("status", "")),
+                        "duration_ms": c.get("duration_ms"),
+                        "detail": str(c.get("detail", "")).replace(
+                            latest_build.directory or "__none__", "<build>"
+                        ),
+                        "stdout": str(c.get("stdout", ""))[:1500].replace(
+                            latest_build.directory or "__none__", "<build>"
+                        ),
+                        "stderr": str(c.get("stderr", ""))[:800].replace(
+                            latest_build.directory or "__none__", "<build>"
+                        ),
+                    }
+                    for c in (latest_build.sandbox_report_json or {}).get("checks", [])
+                    if isinstance(c, dict)
+                ],
+            }
+            if latest_build
+            else None
+        ),
+        "timeline": timeline,
         "updated_at": last_update,
+    }
+
+
+_PREVIEW_MEDIA_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".json": "application/json",
+}
+
+
+@app.get("/api/v1/customer/projects/{project_id}/preview/")
+@app.get("/api/v1/customer/projects/{project_id}/preview/{asset_path:path}")
+def get_customer_project_preview(
+    project_id: str,
+    asset_path: str = "index.html",
+    account: CustomerAccount = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """Serve static frontend assets of a customer's latest build inside a sandboxed preview."""
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.customer_account_id == account.id,
+            Project.status != "REMOVED",
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Project not found")
+    latest_build = db.scalar(
+        select(ProjectBuild)
+        .where(ProjectBuild.project_id == project.id)
+        .order_by(ProjectBuild.created_at.desc())
+    )
+    if not latest_build or not latest_build.directory:
+        raise HTTPException(404, "No build available for preview.")
+    build_root = Path(latest_build.directory).resolve()
+    frontend_root = (build_root / "frontend").resolve()
+    base_root = frontend_root if frontend_root.is_dir() else build_root
+    rel = (asset_path or "index.html").lstrip("/")
+    if not rel:
+        rel = "index.html"
+    candidate = (base_root / rel).resolve()
+    if base_root not in candidate.parents and candidate != base_root:
+        raise HTTPException(403, "Access denied")
+    if candidate.is_dir():
+        candidate = (candidate / "index.html").resolve()
+    if not candidate.is_file():
+        raise HTTPException(404, "Preview asset not found")
+    media_type = _PREVIEW_MEDIA_TYPES.get(candidate.suffix.lower())
+    if not media_type:
+        raise HTTPException(403, "Unsupported preview file type")
+    preview_headers = {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": (
+            "default-src 'self' data:; script-src 'self' 'unsafe-inline'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "font-src 'self' data:; object-src 'none'; base-uri 'none'"
+        ),
+    }
+    if candidate.suffix.lower() == ".html":
+        import re as _re
+
+        html = candidate.read_text(encoding="utf-8", errors="replace")
+
+        def _inline_css(match: _re.Match[str]) -> str:
+            ref = match.group(1).lstrip("/").split("?", 1)[0]
+            target = (base_root / ref).resolve()
+            if base_root in target.parents and target.is_file() and target.suffix.lower() == ".css":
+                css_text = target.read_text(encoding="utf-8", errors="replace")
+                return f"<style>{css_text}</style>"
+            return match.group(0)
+
+        def _inline_js(match: _re.Match[str]) -> str:
+            ref = match.group(1).lstrip("/").split("?", 1)[0]
+            target = (base_root / ref).resolve()
+            if base_root in target.parents and target.is_file() and target.suffix.lower() == ".js":
+                js_text = target.read_text(encoding="utf-8", errors="replace").replace(
+                    "</script", "<\\/script"
+                )
+                return f"<script>{js_text}</script>"
+            return match.group(0)
+
+        html = _re.sub(
+            r'<link[^>]+rel=["\']stylesheet["\'][^>]+href=["\']([^"\']+)["\'][^>]*>',
+            _inline_css,
+            html,
+            flags=_re.IGNORECASE,
+        )
+        html = _re.sub(
+            r'<script[^>]+src=["\']([^"\']+)["\'][^>]*>\s*</script>',
+            _inline_js,
+            html,
+            flags=_re.IGNORECASE,
+        )
+        # Guard history.pushState/replaceState inside opaque-origin sandboxed preview
+        # so SPA navigation buttons never crash with SecurityError.
+        shim = (
+            "<script>(function(){try{"
+            "var _ps=history.pushState.bind(history),_rs=history.replaceState.bind(history);"
+            "history.pushState=function(s,t,u){try{_ps(s,t,u)}catch(e){"
+            "try{location.hash='#'+String(u||'').replace(/^\\//,'')}catch(_){}}};"
+            "history.replaceState=function(s,t,u){try{_rs(s,t,u)}catch(e){"
+            "try{location.hash='#'+String(u||'').replace(/^\\//,'')}catch(_){}}};"
+            "}catch(_){}})();</script>"
+        )
+        if "<head>" in html.lower():
+            html = _re.sub(r"(<head[^>]*>)", r"\1" + shim, html, count=1, flags=_re.IGNORECASE)
+        else:
+            html = shim + html
+        return HTMLResponse(content=html, headers=preview_headers)
+    return FileResponse(path=candidate, media_type=media_type, headers=preview_headers)
+
+
+class CustomerChatInput(BaseModel):
+    message: str = Field(..., min_length=1, max_length=8000)
+    request_rework: bool = False
+
+
+@app.get("/api/v1/customer/projects/{project_id}/chat")
+def get_customer_project_chat(
+    project_id: str,
+    account: CustomerAccount = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """Return customer project chat and change-request history."""
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.customer_account_id == account.id,
+            Project.status != "REMOVED",
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Project not found")
+    events = list(
+        db.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.project_id == project.id,
+                AuditEvent.action.in_(["customer_chat_message", "customer_chat_reply"]),
+            )
+            .order_by(AuditEvent.timestamp.asc())
+        ).all()
+    )
+    return {
+        "messages": [
+            {
+                "id": e.id,
+                "role": "user" if e.action == "customer_chat_message" else "assistant",
+                "kind": e.resource_type,
+                "text": e.reason or "",
+                "created_at": e.timestamp.isoformat() if e.timestamp else None,
+            }
+            for e in events
+        ]
+    }
+
+
+@app.post("/api/v1/customer/projects/{project_id}/chat")
+def post_customer_project_chat(
+    project_id: str,
+    body: CustomerChatInput,
+    account: CustomerAccount = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """Post a chat message or dispatch a change request to the project's AI team."""
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.customer_account_id == account.id,
+            Project.status != "REMOVED",
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Project not found")
+    msg = body.message.strip()
+    if not msg:
+        raise HTTPException(400, "Message cannot be empty.")
+
+    db.add(
+        AuditEvent(
+            actor_id=account.id,
+            action="customer_chat_message",
+            resource_type="change_request" if body.request_rework else "chat",
+            resource_id=project.id,
+            project_id=project.id,
+            decision="ALLOW",
+            reason=msg[:4000],
+        )
+    )
+
+    rework_plan_id = None
+    if body.request_rework:
+        actors = list(
+            db.scalars(
+                select(Actor).where(Actor.project_id == project.id, Actor.status == "ACTIVE")
+            ).all()
+        )
+        by_role = {a.role: a.id for a in actors}
+        judge_id = by_role.get("judge_agent")
+        human_admin = by_role.get("human_admin")
+        main_mgr = by_role.get("main_manager")
+        if not judge_id or not human_admin or not main_mgr:
+            raise HTTPException(409, "Project governance actors are unavailable.")
+
+        # Target DEVELOPMENT tasks for completed/late-stage projects so code/UI changes rebuild.
+        target_stage = (
+            "DEVELOPMENT"
+            if project.current_stage in {"TESTING", "DEPLOYMENT"}
+            or project.status == "RELEASE_READY"
+            else project.current_stage
+        )
+        tasks = project_tasks(db, project.id, target_stage)
+        if not tasks:
+            tasks = project_tasks(db, project.id, project.current_stage)
+        if not tasks:
+            raise HTTPException(409, "No tasks are available yet to apply changes.")
+
+        evidence = [{"kind": "customer_change_request", "description": msg[:1500]}]
+        plan = create_rework_plan(db, project.id, judge_id, [t.id for t in tasks], {}, evidence)
+        review_judge_report(db, plan.id, human_admin, "APPROVE", msg[:500])
+        authorize_rework_plan(db, plan.id, main_mgr)
+        rework_plan_id = plan.id
+        reply_text = (
+            f"Change request accepted (Rework {plan.id[:8]}) for {target_stage}. "
+            "The AI team will re-run those tasks with your requested updates and re-validate."
+        )
+        reply_kind = "rework_authorized"
+    else:
+        stage_tasks = project_tasks(db, project.id, project.current_stage)
+        done_count = sum(1 for t in stage_tasks if t.status == "MANAGER_ACCEPTED")
+        latest_build = db.scalar(
+            select(ProjectBuild)
+            .where(ProjectBuild.project_id == project.id)
+            .order_by(ProjectBuild.created_at.desc())
+        )
+        build_note = (
+            f" Latest build {latest_build.build_id[:8]} is {latest_build.status}."
+            if latest_build
+            else ""
+        )
+        reply_text = (
+            f"Project '{project.name}' is currently in {project.current_stage} "
+            f"({done_count}/{len(stage_tasks)} steps accepted in this stage).{build_note} "
+            "To have the AI team implement changes, click 'Request change' with your instructions."
+        )
+        reply_kind = "status_reply"
+
+    db.add(
+        AuditEvent(
+            actor_id=account.id,
+            action="customer_chat_reply",
+            resource_type=reply_kind,
+            resource_id=rework_plan_id or project.id,
+            project_id=project.id,
+            decision="ALLOW",
+            reason=reply_text[:4000],
+        )
+    )
+    db.commit()
+    return {
+        "status": "REWORK_AUTHORIZED" if rework_plan_id else "REPLIED",
+        "rework_plan_id": rework_plan_id,
+        "reply": reply_text,
+    }
+
+
+@app.get("/api/v1/customer/projects/{project_id}/download")
+def get_customer_project_zip_download(
+    project_id: str,
+    account: CustomerAccount = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """Download a ZIP archive of the completed project owned by the customer."""
+    project = db.scalar(
+        select(Project).where(
+            Project.id == project_id,
+            Project.customer_account_id == account.id,
+            Project.status != "REMOVED",
+        )
+    )
+    if not project:
+        raise HTTPException(404, "Project not found")
+    human_admin = db.scalar(
+        select(Actor.id).where(
+            Actor.project_id == project.id,
+            Actor.role == "human_admin",
+            Actor.status == "ACTIVE",
+        )
+    )
+    if not human_admin:
+        raise HTTPException(409, "Project release actor is unavailable.")
+    return _download_project_zip(db, project.id, human_admin)
+
+
+@app.post("/api/v1/customer/projects/{project_id}/review")
+def post_customer_human_review(
+    project_id: str,
+    body: CustomerHumanReviewInput,
+    request: Request,
+    account: CustomerAccount = Depends(require_customer),
+    db: Session = Depends(get_db),
+):
+    """Allow the owning customer to resolve a NEEDS_HUMAN_REVIEW validation gate."""
+    validate_same_origin(request)
+    project = db.get(Project, project_id)
+    if not project or project.customer_account_id != account.id or project.status == "REMOVED":
+        raise HTTPException(404, "Project not found.")
+    dept = db.scalar(
+        select(Department).where(
+            Department.project_id == project_id,
+            Department.department_code == project.current_stage,
+        )
+    )
+    if dept is None:
+        raise HTTPException(409, "Current department not found.")
+    latest_val = db.scalar(
+        select(ValidationRun)
+        .where(ValidationRun.department_id == dept.id)
+        .order_by(ValidationRun.created_at.desc())
+    )
+    if latest_val is None or latest_val.status != "NEEDS_HUMAN_REVIEW":
+        raise HTTPException(409, "No validation check is currently awaiting human review.")
+
+    note = body.comment.strip() or "Reviewed by project owner."
+    if body.decision == "APPROVE":
+        # Preserve original finding text while marking NEEDS_HUMAN_REVIEW resolved by human.
+        # Deterministic FAIL findings cannot be overridden here.
+        findings = [dict(f) for f in (latest_val.findings or []) if isinstance(f, dict)]
+        if any(f.get("method") == "deterministic" and f.get("status") == "FAIL" for f in findings):
+            raise HTTPException(
+                409, "Deterministic validation failures cannot be approved; request rework instead."
+            )
+        for f in findings:
+            if f.get("status") == "NEEDS_HUMAN_REVIEW":
+                f["status"] = "PASS"
+                f["human_reviewed"] = True
+                f["human_note"] = note[:500]
+        latest_val.findings = findings
+        latest_val.status = "PASS"
+        if dept.status != "APPROVED":
+            transition_department(dept, "APPROVED")
+        for rp in db.scalars(
+            select(ReworkPlan).where(
+                ReworkPlan.project_id == project.id,
+                ReworkPlan.status == "HUMAN_REVIEW_REQUIRED",
+            )
+        ).all():
+            rp.status = "CLOSED"
+        db.add(
+            AuditEvent(
+                actor_id=account.id,
+                action="customer_human_review_approve",
+                resource_type="validation_run",
+                resource_id=latest_val.id,
+                project_id=project.id,
+                decision="ALLOW",
+                reason=note[:500],
+            )
+        )
+        db.commit()
+        return {
+            "status": "APPROVED",
+            "validation_id": latest_val.id,
+            "stage": project.current_stage,
+            "message": "Review approved. The pipeline will now advance to the next stage.",
+        }
+
+    # REQUEST_CHANGES: create, human-approve, and authorize a Judge rework plan.
+    actors = list(
+        db.scalars(
+            select(Actor).where(Actor.project_id == project.id, Actor.status == "ACTIVE")
+        ).all()
+    )
+    by_role = {a.role: a.id for a in actors}
+    judge_id = by_role.get("judge_agent")
+    human_admin = by_role.get("human_admin")
+    main_mgr = by_role.get("main_manager")
+    if not judge_id or not human_admin or not main_mgr:
+        raise HTTPException(409, "Project governance actors are unavailable.")
+
+    tasks = project_tasks(db, project.id, project.current_stage)
+    task_ids = [t.id for t in tasks]
+    if not task_ids:
+        raise HTTPException(409, "No tasks available to rework in the current stage.")
+
+    evidence = [
+        {"kind": "customer_review", "description": note[:800]},
+        *[
+            {
+                "kind": "validation_finding",
+                "check_id": str(f.get("check_id", "")),
+                "description": str(f.get("description", ""))[:500],
+            }
+            for f in (latest_val.findings or [])
+            if isinstance(f, dict) and f.get("status") in {"NEEDS_HUMAN_REVIEW", "FAIL"}
+        ],
+    ]
+    plan = create_rework_plan(db, project.id, judge_id, task_ids, {}, evidence)
+    review_judge_report(db, plan.id, human_admin, "APPROVE", note[:500])
+    authorize_rework_plan(db, plan.id, main_mgr)
+    db.add(
+        AuditEvent(
+            actor_id=account.id,
+            action="customer_human_review_rework",
+            resource_type="rework_plan",
+            resource_id=plan.id,
+            project_id=project.id,
+            decision="ALLOW",
+            reason=note[:500],
+        )
+    )
+    db.commit()
+    return {
+        "status": "REWORK_AUTHORIZED",
+        "rework_plan_id": plan.id,
+        "stage": project.current_stage,
+        "message": "Rework requested. Workers will re-run this stage with your feedback.",
     }
 
 

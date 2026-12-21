@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Multi-Agent SDLC — Product Progress Dashboard</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <title>Multi-Agent SDLC — Command Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -19,6 +19,7 @@
     </div>
 
     <div class="controls-group">
+      <a class="btn btn-ghost" href="/">← Customer Workspace</a>
       <label class="control">
         <span>Ordered Product</span>
         <select id="project-select"></select>
@@ -54,6 +55,20 @@
   <div id="toast-bar" class="toast hidden" role="status" aria-live="polite"></div>
 
   <main class="container">
+    <section class="panel operator-hero-visual">
+      <img src="/static/assets/pipeline-loop.jpg" alt="Multi-Agent SDLC automated delivery loop" class="operator-hero-img" />
+      <div class="operator-hero-overlay">
+        <span class="operator-hero-chip">COMMAND CENTER · 6 DEPARTMENTS · 26 LOGICAL ROLES</span>
+        <h2>Governed Multi-Agent Software Delivery</h2>
+        <div class="operator-info-strip">
+          <span>✓ PostgreSQL authoritative state</span>
+          <span>✓ Judge-Agent rework governance</span>
+          <span>✓ Isolated Docker sandbox verification</span>
+          <span>✓ Human approval for production release</span>
+        </div>
+      </div>
+    </section>
+
     <section class="panel product-hero">
       <div class="panel-head">
         <div class="product-summary">
@@ -104,6 +119,10 @@
           <span id="dept-detail-status" class="pill pill-neutral">—</span>
         </div>
         <p id="dept-detail-subtitle" class="detail-subtitle">Select a product and enter an Operator Actor ID (or create a new product) to inspect live department tasks, artifacts, and validation status.</p>
+
+        <div id="dept-detail-art" class="dept-art-frame">
+          <img id="dept-detail-art-img" src="/static/assets/hero-sdlc.jpg" alt="Department illustration" />
+        </div>
 
         <div id="dept-kpis" class="kpi-strip"></div>
 
@@ -308,6 +327,6 @@
     </form>
   </dialog>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

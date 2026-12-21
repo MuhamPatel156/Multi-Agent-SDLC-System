@@ -475,6 +475,19 @@ function renderDepartmentDetails(proj, status) {
 
   const deptCode = state.selectedDept || proj.current_stage || "REQUIREMENTS";
   const meta = DEPT_META[deptCode] || { num: 1, title: deptCode, team: "" };
+  const deptArtMap = {
+    REQUIREMENTS: "/static/assets/hero-sdlc.jpg",
+    PLANNING: "/static/assets/pipeline-loop.jpg",
+    SYSTEM_DESIGN: "/static/assets/design-agents.jpg",
+    DEVELOPMENT: "/static/assets/dev-agents.jpg",
+    TESTING: "/static/assets/testing-agents.jpg",
+    DEPLOYMENT: "/static/assets/deploy-agents.jpg",
+  };
+  const artImg = document.getElementById("dept-detail-art-img");
+  if (artImg) {
+    artImg.src = deptArtMap[deptCode] || "/static/assets/pipeline-loop.jpg";
+    artImg.alt = `${meta.title} illustration`;
+  }
   const deptObj = (status.departments || []).find((d) => d.code === deptCode);
   const deptStatus = deptObj ? deptObj.status : "NOT_STARTED";
 

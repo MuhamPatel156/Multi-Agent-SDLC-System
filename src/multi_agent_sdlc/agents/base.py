@@ -141,7 +141,7 @@ def register_default_tools(gateway: ToolGateway, db: Session) -> ToolGateway:
     def _read_approved_upstream_artifacts(
         target_project_id: str,
         current_sequence: int,
-        max_total_chars: int = 12_500,
+        max_total_chars: int = 42_000,
     ) -> list[dict[str, Any]]:
         if max_total_chars <= 0:
             return []
@@ -269,6 +269,14 @@ def register_default_tools(gateway: ToolGateway, db: Session) -> ToolGateway:
             task_id=target_task_id,
         )
 
+    def _web_search(query: str, max_results: int = 3) -> dict[str, Any]:
+        from multi_agent_sdlc.tools.web_search import WebSearchError, perform_web_search
+
+        try:
+            return perform_web_search(query[:200], max_results=min(max_results, 3))
+        except WebSearchError as exc:
+            return {"provider": "error", "results": [], "error": str(exc)}
+
     gateway.register(
         "read_task_contract", ALL_WORKER_ROLES | ALL_MANAGER_ROLES, _read_task_contract
     )
@@ -278,6 +286,15 @@ def register_default_tools(gateway: ToolGateway, db: Session) -> ToolGateway:
         _read_approved_upstream_artifacts,
     )
     gateway.register("propose_artifact_version", ALL_WORKER_ROLES, _propose_artifact_version)
+    gateway.register(
+        "web_search",
+        {
+            "requirements_worker_elicitation",
+            "system_design_worker_architecture",
+            "system_design_worker_api_security",
+        },
+        _web_search,
+    )
     return gateway
 
 
@@ -300,7 +317,7 @@ def build_worker_task_contract(
     )
     assert isinstance(base_contract, dict)
     budget = base_contract.get("execution_budget") or {}
-    max_context_chars = int(budget.get("max_context_chars", 16_000))
+    max_context_chars = int(budget.get("max_context_chars", 48_000))
 
     rework_context: dict[str, Any] = {}
     rework_plans = db.scalars(
@@ -394,6 +411,83 @@ def build_worker_task_contract(
     }
     if rework_context:
         result["rework_context"] = rework_context
+    # Wire live Swarm Customization (WorkspaceAgentConfig) and RAG docs into agent execution.
+    dept_to_bot = {
+        "REQUIREMENTS": "reqbot",
+        "PLANNING": "planbot",
+        "SYSTEM_DESIGN": "archbot",
+        "DEVELOPMENT": "devbot",
+        "TESTING": "testbot",
+        "DEPLOYMENT": "deliverbot",
+    }
+    bot_code = dept_to_bot.get(department.department_code)
+    if bot_code:
+        from multi_agent_sdlc.domain.models import WorkspaceAgentConfig, WorkspaceRagDocument
+
+        bot_cfg = db.scalar(
+            select(WorkspaceAgentConfig).where(
+                WorkspaceAgentConfig.project_id == department.project_id,
+                WorkspaceAgentConfig.bot_code == bot_code,
+            )
+        )
+        if bot_cfg is not None:
+            result["custom_agent_config"] = {
+                "bot_code": bot_code,
+                "autonomy_level": bot_cfg.autonomy_level,
+                "temperature": bot_cfg.temperature,
+                "custom_instructions": (bot_cfg.system_prompt or "")[:1500],
+            }
+        rag_docs = list(
+            db.scalars(
+                select(WorkspaceRagDocument)
+                .where(WorkspaceRagDocument.project_id == department.project_id)
+                .order_by(WorkspaceRagDocument.created_at.desc())
+                .limit(4)
+            ).all()
+        )
+        if rag_docs:
+            result["rag_knowledge_untrusted"] = [
+                {
+                    "filename": d.filename,
+                    "excerpt": (d.text_excerpt or "")[:900],
+                }
+                for d in rag_docs
+                if d.text_excerpt
+            ]
+    # Optional, read-only Tavily/web reference lookup for early architecture/requirements tasks.
+    if actor.role in {
+        "requirements_worker_elicitation",
+        "system_design_worker_architecture",
+        "system_design_worker_api_security",
+    }:
+        from multi_agent_sdlc.tools.web_search import get_search_status
+
+        st = get_search_status()
+        if st["enabled"] and st["provider"] != "mock":
+            dept_label = department.department_code.lower().replace("_", " ")
+            q = f"{dept_label} best practices {(task.objective or '')[:100]}"
+            try:
+                research = gateway.invoke(
+                    db,
+                    actor.id,
+                    "web_search",
+                    project_id=department.project_id,
+                    task_id=task.id,
+                    query=q,
+                    max_results=3,
+                )
+                if isinstance(research, dict) and isinstance(research.get("results"), list):
+                    result["external_research_untrusted"] = [
+                        {
+                            "title": str(r.get("title", ""))[:140],
+                            "url": str(r.get("url", ""))[:240],
+                            "snippet": str(r.get("snippet", ""))[:280],
+                        }
+                        for r in research["results"][:3]
+                        if isinstance(r, dict)
+                    ]
+            except Exception:
+                pass
     return result
 
 
@@ -406,7 +500,7 @@ class BaseAgent:
         max_steps: int = 4,
         checkpointer=None,
         max_model_calls: int = 1,
-        max_context_chars: int = 16_000,
+        max_context_chars: int = 48_000,
         tool_gateway: ToolGateway | None = None,
     ):
         if max_steps < 1 or max_steps > 8:

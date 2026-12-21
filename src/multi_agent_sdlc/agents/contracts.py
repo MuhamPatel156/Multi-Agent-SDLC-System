@@ -137,7 +137,7 @@ class DevelopmentChangeProposal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: str = Field(min_length=1, max_length=500)
     summary: str = Field(min_length=1, max_length=1000)
-    content: str = Field(min_length=1, max_length=12000)
+    content: str = Field(min_length=1, max_length=60000)
 
 
 class DevelopmentCheckEvidence(BaseModel):

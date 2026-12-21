@@ -644,6 +644,219 @@ def run_development_checks(
                 )
             )
 
+    # Full-content deterministic quality gates for real, scalable, interactive apps.
+    backend_full = "\n".join(
+        item["content"]
+        for item in proposed_file_entries
+        if item["path"].lower().endswith(".py")
+        and not item["path"].lower().startswith("tests/")
+    )
+    if design_api_contracts and backend_full:
+        missing_prefixes: list[str] = []
+        seen_prefixes: set[str] = set()
+        for contract in design_api_contracts:
+            raw_path = str(contract.get("path", "")).split("?", 1)[0].strip()
+            if not raw_path.startswith("/api/"):
+                continue
+            segs = [s for s in raw_path.split("/") if s and not s.startswith("{")]
+            if len(segs) < 2:
+                continue
+            # Ignore infrastructure health/config routes.
+            if segs[1] in {"health", "config", "ready"}:
+                continue
+            # Check primary resource prefix (e.g. /api/rooms, /api/v1/projects).
+            prefix = "/" + "/".join(segs[:3] if segs[1] == "v1" and len(segs) >= 3 else segs[:2])
+            if prefix in seen_prefixes:
+                continue
+            seen_prefixes.add(prefix)
+            # Require actual FastAPI route decorator registration, not just comments/strings.
+            decorator_re = re.compile(
+                rf"@(?:app|router)\.(?:get|post|put|patch|delete)"
+                rf"\(\s*['\"]{re.escape(prefix)}(?:['\"/])"
+            )
+            if not decorator_re.search(backend_full):
+                missing_prefixes.append(prefix)
+        if missing_prefixes:
+            findings.append(
+                _finding(
+                    "development_api_route_coverage",
+                    "MAJOR",
+                    "FAIL",
+                    (
+                        "Backend omits registered domain API route(s) defined in System Design: "
+                        + ", ".join(missing_prefixes[:8])
+                    ),
+                    f"department:{dept.id}",
+                )
+            )
+
+    # Strict scalability & security gates across generated code.
+    sql_injection_re = re.compile(
+        r"\.execute\(\s*f['\"]\s*(?:SELECT|INSERT|UPDATE|DELETE)", re.IGNORECASE
+    )
+    dangerous_exec_re = re.compile(r"(?<![.\w])(?:eval|exec)\s*\(")
+    cors_wildcard_creds = (
+        'allow_origins=["*"]' in backend_full or "allow_origins=['*']" in backend_full
+    ) and "allow_credentials=True" in backend_full
+    if cors_wildcard_creds:
+        findings.append(
+            _finding(
+                "backend_insecure_cors",
+                "CRITICAL",
+                "FAIL",
+                "Backend combines wildcard CORS allow_origins=['*'] with allow_credentials=True",
+                f"department:{dept.id}",
+            )
+        )
+
+    sql_files = [i for i in proposed_file_entries if i["path"].lower().endswith(".sql")]
+    if design_data_entities and sql_files:
+        all_sql = "\n".join(i["content"].upper() for i in sql_files)
+        if "CREATE TABLE" not in all_sql or "PRIMARY KEY" not in all_sql:
+            findings.append(
+                _finding(
+                    "database_schema_integrity",
+                    "MAJOR",
+                    "FAIL",
+                    "SQL schema must define CREATE TABLE statements with explicit PRIMARY KEYs",
+                    f"path:{sql_files[0]['path']}",
+                )
+            )
+        elif len(design_data_entities) >= 2 and "INDEX" not in all_sql:
+            findings.append(
+                _finding(
+                    "database_scalability_indexes",
+                    "MINOR",
+                    "WARNING",
+                    (
+                        "Multi-entity SQL schema defines no CREATE INDEX statements "
+                        "(recommended for query scalability)"
+                    ),
+                    f"path:{sql_files[0]['path']}",
+                )
+            )
+
+    test_files = [
+        i
+        for i in proposed_file_entries
+        if i["path"].lower().startswith("tests/") and i["path"].lower().endswith(".py")
+    ]
+    if design_api_contracts and test_files:
+        all_tests = "\n".join(i["content"] for i in test_files)
+        test_count = len(re.findall(r"(?m)^(?:async\s+)?def\s+test_", all_tests))
+        if test_count < 2:
+            findings.append(
+                _finding(
+                    "development_test_depth",
+                    "MAJOR",
+                    "FAIL",
+                    (
+                        f"Generated test suite defines only {test_count} test(s); "
+                        "minimum 2 tests required when API contracts exist"
+                    ),
+                    f"path:{test_files[0]['path']}",
+                )
+            )
+
+    html_has_controls = any(
+        i["path"].lower().endswith(".html")
+        and any(tok in i["content"].lower() for tok in ("<button", "<form"))
+        for i in proposed_file_entries
+    )
+    js_files = [i for i in proposed_file_entries if i["path"].lower().endswith(".js")]
+    if html_has_controls and js_files:
+        all_js = "\n".join(i["content"] for i in js_files)
+        if not any(tok in all_js for tok in ("addEventListener", ".onclick", ".onsubmit")):
+            findings.append(
+                _finding(
+                    "frontend_interactivity_wired",
+                    "MAJOR",
+                    "FAIL",
+                    "HTML contains buttons/forms but JS registers zero event handlers",
+                    f"path:{js_files[0]['path']}",
+                )
+            )
+
+    # Strict rule: no hardcoded dead, empty, or alert()/console.log() stub buttons or links.
+    dead_link_re = re.compile(
+        r"<a\b[^>]*\bhref\s*=\s*['\"](?:#|javascript\s*:\s*void\(0\)|)['\"]",
+        re.IGNORECASE,
+    )
+    dead_onclick_re = re.compile(
+        r"\bonclick\s*=\s*['\"]\s*(?:|return\s+false\s*;?|void\(0\)\s*;?"
+        r"|alert\s*\(|console\.log\s*\()",
+        re.IGNORECASE,
+    )
+    for item in proposed_file_entries:
+        p_low = item["path"].lower()
+        body = item["content"]
+        if p_low.endswith((".html", ".js")):
+            if dead_link_re.search(body) or dead_onclick_re.search(body):
+                findings.append(
+                    _finding(
+                        "frontend_no_hardcoded_dead_buttons",
+                        "MAJOR",
+                        "FAIL",
+                        (
+                            f"{item['path']} contains hardcoded dead or stub button/link "
+                            "(href='#', empty/no-op onclick, alert(), or console.log() handler)"
+                        ),
+                        f"path:{item['path']}",
+                    )
+                )
+
+    for item in proposed_file_entries:
+        p_low = item["path"].lower()
+        body = item["content"]
+        if p_low.endswith(".py") and not p_low.startswith("tests/"):
+            if sql_injection_re.search(body):
+                findings.append(
+                    _finding(
+                        "backend_sql_injection_risk",
+                        "CRITICAL",
+                        "FAIL",
+                        f"{item['path']} uses f-string SQL inside .execute() (use parameters)",
+                        f"path:{item['path']}",
+                    )
+                )
+            if dangerous_exec_re.search(body):
+                findings.append(
+                    _finding(
+                        "backend_unsafe_eval_exec",
+                        "CRITICAL",
+                        "FAIL",
+                        f"{item['path']} calls eval() or exec() (disallowed for security)",
+                        f"path:{item['path']}",
+                    )
+                )
+        if p_low.endswith(".js") and "history.pushState(" in body:
+            has_safe_guard = "location.hash" in body or "try { history.pushState" in body or (
+                "try{history.pushState" in body
+            )
+            if not has_safe_guard:
+                findings.append(
+                    _finding(
+                        "frontend_sandbox_routing_safety",
+                        "MAJOR",
+                        "FAIL",
+                        (
+                            f"{item['path']} calls history.pushState without a try/catch or "
+                            "location.hash fallback (breaks clicks in sandboxed previews)"
+                        ),
+                        f"path:{item['path']}",
+                    )
+                )
+        if any(marker in body for marker in ("NotImplementedError", "TODO:", "FIXME:")):
+            findings.append(
+                _finding(
+                    "development_no_stub_markers",
+                    "MINOR",
+                    "WARNING",
+                    f"{item['path']} contains stub/TODO markers (NotImplementedError/TODO/FIXME)",
+                    f"path:{item['path']}",
+                )
+            )
+
     per_file_cap = max(450, min(900, 7_500 // max(1, len(proposed_file_entries))))
     proposed_files_preview = [
         {

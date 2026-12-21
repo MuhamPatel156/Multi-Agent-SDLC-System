@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101411">
+  <meta name="theme-color" content="#060911">
   <title>Product Workspace</title>
-  <link rel="stylesheet" href="/static/customer.css">
+  <link rel="stylesheet" href="/static/customer.css?v=16">
 </head>
 <body>
   <section id="auth-screen" class="auth-shell">
@@ -13,17 +13,19 @@
       <a class="brand" href="/"><span class="brand-mark">P</span><span>Product Workspace</span></a>
       <button class="icon-button theme-toggle" type="button" aria-label="Switch color theme">◐</button>
     </header>
-    <main class="auth-main">
-      <section class="auth-pitch">
-        <span class="eyebrow">IDEAS MOVE FORWARD HERE</span>
-        <h1>Build something<br><span>worth talking about.</span></h1>
-        <p>Describe your idea in a conversation. Follow every step as your product takes shape.</p>
-        <div class="pitch-orbit" aria-hidden="true"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="orbit-core">✦</div><span class="orbit-dot dot-a"></span><span class="orbit-dot dot-b"></span></div>
-        <div class="trust-note"><span>✓</span> Your projects stay connected to your account</div>
-      </section>
-      <section class="auth-card">
+    <main class="auth-main auth-split">
+      <section class="auth-card auth-card-left">
         <div class="auth-card-icon">✦</div><p class="eyebrow">YOUR PRODUCT WORKSPACE</p>
         <h2 id="auth-title">Welcome back</h2><p id="auth-hint" class="muted">Sign in to continue your projects.</p>
+        <div class="auth-requirements" aria-label="Login details requirements">
+          <strong>Login &amp; account requirements</strong>
+          <ul>
+            <li>Valid email address (e.g. you@example.com)</li>
+            <li>Password: 12 to 128 characters</li>
+            <li>Use a unique password for this workspace</li>
+            <li>Passwords are stored securely as salted hashes</li>
+          </ul>
+        </div>
         <form id="auth-form">
           <label for="auth-email">Email</label><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="320">
           <label for="auth-password">Password</label><input id="auth-password" type="password" autocomplete="current-password" placeholder="At least 12 characters" required minlength="12" maxlength="128">
@@ -43,8 +45,8 @@
             <button id="reset-confirm-btn" class="button primary" type="button" style="margin-top:8px;">Update password</button>
           </div>
         </div>
-        <p class="privacy-note">Passwords are stored as salted hashes. Use a unique password for this local demo.</p>
       </section>
+      <section class="auth-robot-space" aria-hidden="true"></section>
     </main>
     <footer class="auth-footer"><span>Product Workspace</span><span>Clear progress, one stage at a time.</span></footer>
   </section>
@@ -59,13 +61,14 @@
     </aside>
     <section class="chat-area">
       <header class="chat-top">
-        <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="Open sidebar">☰</button>
+        <button id="open-sidebar" class="icon-button sidebar-toggle-btn" type="button" aria-label="Toggle projects sidebar" title="Show / hide projects">☰</button>
         <div class="chat-context"><span class="context-mark">✦</span><div><strong id="chat-heading">New project</strong><small id="chat-subheading">Your product, one clear step at a time</small></div></div>
         <div class="top-actions"><span class="connection"><i></i> Connected</span><button class="icon-button theme-toggle" type="button" aria-label="Switch color theme">◐</button></div>
       </header>
       <main id="chat-log" class="chat-log" aria-live="polite">
         <div id="welcome-chat" class="welcome-chat">
-          <div class="welcome-sparkle">✳</div><p class="eyebrow">LET'S GET STARTED</p>
+          <div class="welcome-art-frame"><img src="/static/assets/pipeline-loop.jpg" alt="Automated multi-agent SDLC pipeline loop" class="hero-art-img"></div>
+          <p class="eyebrow">MULTI-AGENT AI DELIVERY</p>
           <h1>What would you like<br>to <span>bring to life?</span></h1>
           <p>Tell me about your idea. I’ll help organize the requirements and show what the delivery team is working on.</p>
           <div class="suggestions">
@@ -74,12 +77,22 @@
           </div>
         </div>
       </main>
+      <div id="chat-dock" class="chat-dock hidden" aria-label="Project chat">
+        <div id="chat-attachments" class="chat-attachments hidden"></div>
+        <form id="project-chat-form" class="chat-dock-form">
+          <button id="chat-attach-btn" class="chat-attach-btn" type="button" title="Attach images or files" aria-label="Attach images or files">📎</button>
+          <input id="chat-file-input" type="file" multiple accept="image/*,.pdf,.txt,.md,.json,.csv" class="hidden">
+          <textarea id="project-chat-input" rows="1" maxlength="8000" placeholder="Message about this project or describe changes…" aria-label="Chat message"></textarea>
+          <button id="chat-send-btn" class="dock-btn send" type="submit" title="Send chat message">Send</button>
+          <button id="chat-change-btn" class="dock-btn change" type="button" title="Ask the AI team to implement this change">Request change</button>
+        </form>
+      </div>
       <div class="composer-wrap">
         <form id="composer" class="composer">
           <input id="product-name" class="project-name-input" type="text" maxlength="200" placeholder="Project name (for example, Football Shirt Shop)" aria-label="Project name">
-          <textarea id="requirements" rows="3" maxlength="250000" placeholder="Describe what you want to build (supports 20,000+ words) or attach a PDF…" aria-label="Describe your project" required></textarea>
+          <textarea id="requirements" rows="3" maxlength="250000" placeholder="Describe what you want to build (supports 20,000+ words) or attach images / PDF…" aria-label="Describe your project" required></textarea>
           <div class="composer-bottom"><div class="composer-tools">
-            <button id="attach-file" class="tool-button" type="button"><span>＋</span> Add brief / PDF</button><input id="file-input" type="file" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" class="hidden">
+            <button id="attach-file" class="tool-button" type="button"><span>＋</span> Add brief / PDF / image</button><input id="file-input" type="file" accept=".txt,.md,.pdf,image/*,text/plain,text/markdown,application/pdf" class="hidden">
             <span id="file-name" class="file-name"></span><span id="word-count" class="composer-hint">0 / 40,000 words</span><span class="composer-hint">Don’t include passwords or payment details.</span>
           </div><button id="send-brief" class="send-button" type="submit" aria-label="Send brief">↑</button></div>
         </form>
@@ -88,6 +101,6 @@
     </section>
   </div>
   <div id="notice" class="notice hidden" role="status"></div>
-  <script src="/static/customer.js" defer></script>
+  <script src="/static/customer.js?v=16" defer></script>
 </body>
 </html>

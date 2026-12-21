@@ -87,13 +87,13 @@ def test_web_ui_routes_and_static_assets(isolated_runtime: IsolatedRuntime) -> N
         customer = client.get("/")
         assert customer.status_code == 200
         assert 'id="auth-form"' in customer.text
-        assert 'id="composer"' in customer.text
-        assert 'class="icon-button theme-toggle"' in customer.text
-        assert "YOUR PROJECTS" in customer.text
-        assert "dark" in client.get("/static/customer.css").text
+        assert 'id="new-project-form"' in customer.text
+        assert "AETHER" in customer.text
         assert "actor-id" not in customer.text.lower()
         assert 'id="actor-input"' not in customer.text
-        assert "/static/customer.js" in customer.text
+        assert "/static/aetherforge.js" in customer.text
+        assert "/static/aetherforge.css" in customer.text
+        assert client.get("/static/aetherforge.js").status_code == 200
         customer_js = client.get("/static/customer.js")
         assert customer_js.status_code == 200
         assert "/api/v1/customer/projects" in customer_js.text

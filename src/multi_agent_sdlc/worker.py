@@ -113,7 +113,7 @@ def run_once(actor_id: str) -> int:
             budget = contract.get("execution_budget") or {}
             budget_calls = int(budget.get("max_model_calls", 1))
             budget_steps = int(budget.get("max_steps", 4))
-            budget_context_chars = int(budget.get("max_context_chars", 16_000))
+            budget_context_chars = int(budget.get("max_context_chars", 48_000))
             checkpoint_context = (
                 postgres_checkpointer()
                 if get_settings().database_url.startswith(

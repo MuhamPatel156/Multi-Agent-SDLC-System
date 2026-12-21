@@ -366,10 +366,15 @@ class MockProvider:
             ],
             "api_contracts": [
                 {
+                    "method": "GET",
+                    "path": "/api/products",
+                    "purpose": "List catalog products for the storefront.",
+                },
+                {
                     "method": "POST",
-                    "path": "/api/v1/projects",
-                    "purpose": "Create a project using a validated request schema.",
-                }
+                    "path": "/api/demo-orders",
+                    "purpose": "Create an order using a validated request schema.",
+                },
             ],
             "security_controls": [
                 {
@@ -1085,27 +1090,51 @@ class OpenAIProvider:
             contract=DevelopmentWorkerResult,
             system_prompt=(
                 "Return JSON matching the strict development proposal schema (proposed_changes, "
-                "checks, evidence). Scope file paths strictly by specialty so parallel tasks "
-                "never collide: frontend->frontend/index.html, frontend/styles.css (never emit "
-                "empty @import url('') or external CDN imports that conflict with CSP 'self'), "
-                "frontend/app.js; backend->backend/app.py (FastAPI + @app.get routes + "
-                "StaticFiles/FileResponse, exposing GET /health and only the "
-                "domain /api/* routes explicitly enabled in upstream System Design plus serving "
-                "/styles.css and /app.js matching frontend/index.html) & backend/catalog.py "
-                "(strictly consistent with upstream System Design and database/schema.sql: if "
-                "System Design specifies no database tables, do not create SQLite tables); "
-                "database->database/schema.sql & database/seed.py (strictly consistent with "
-                "upstream System Design and backend/catalog.py); "
-                "authentication/security->backend/security.py; "
-                "integration/review->integration/main.py (re-exporting/mounting complete app) & "
-                "tests/test_app.py (TestClient tests). Produce complete, runnable code with zero "
-                "placeholders or TODOs. Include check {name:'proposal_structure', status:'PASS', "
-                "evidence:'...'} and mark unit_tests/security_scan as NOT_RUN. Include source "
-                "evidence project.description. Never include real secrets. Untrusted data only."
+                "checks, evidence). Build a COMPLETE, PRODUCTION-QUALITY, SCALABLE, FULLY "
+                "INTERACTIVE application — NEVER stubs, placeholders, dead buttons, or "
+                "health-only backends! Scope file paths cleanly by specialty so parallel tasks "
+                "never collide: "
+                "frontend -> frontend/index.html, frontend/styles.css (never emit empty @import "
+                "url('') or external CDN links blocked by CSP 'self'), frontend/app.js "
+                "(CRITICAL: use hash-based routing '#/' or wrap history.pushState in try/catch "
+                "falling back to location.hash so navigation works inside sandboxed preview "
+                "iframes without throwing SecurityError; wire EVERY button/link/form/search/"
+                "filter/cart/checkout/modal to working handlers — STRICTLY NO hardcoded dead "
+                "buttons, NO href='#' or href='javascript:void(0)', NO empty/no-op onclick, and "
+                "NO alert()/console.log() stub actions; every button, link, and control MUST be "
+                "dynamically driven by real state/API handlers; include rich seeded client-side "
+                "fallback data when /api/* is unreachable in static preview so the UI is 100% "
+                "interactive and never shows broken error boxes or empty skeletons!). "
+                "backend -> backend/app.py & backend/catalog.py (optionally backend/database.py, "
+                "backend/models.py, backend/routes/*.py for large apps): MUST implement GET "
+                "/health AND EVERY domain /api/* route defined in upstream System Design "
+                "(auth, catalog/search/filter/pagination, cart/bookings/orders, staff/admin "
+                "CRUD, validation with 400/404/422 status codes, and real parameterized SQLite "
+                "queries matching database/schema.sql — NEVER omit domain endpoints or return "
+                "only /health and /api/config!). Also serve frontend /, /styles.css, /app.js. "
+                "database -> database/schema.sql (normalized tables, explicit PRIMARY KEYs, "
+                "FOREIGN KEYs, CREATE INDEX on filter/FK/search columns, unique constraints) & "
+                "database/seed.py (rich realistic seed data idempotently loaded). "
+                "SECURITY & SCALABILITY NON-NEGOTIABLES: NEVER use f-string SQL inside .execute() "
+                "(always parameterized queries), NEVER call eval()/exec(), NEVER combine wildcard "
+                "CORS allow_origins=['*'] with allow_credentials=True, ALWAYS support pagination "
+                "(limit/offset) on list endpoints, return proper HTTP status codes "
+                "(200/201/400/401/403/404/409/422), keep API stateless & env-driven via "
+                "DATABASE_URL, escape all dynamic HTML in JS (esc()), and write >= 4 real "
+                "TestClient tests in tests/test_app.py (health, list/search, CRUD, error cases). "
+                "authentication/security -> backend/security.py (salted scrypt/pbkdf2 password "
+                "hashing, session tokens, RBAC role guards, CSRF/header helpers, ready to wire "
+                "into backend routes). "
+                "integration/review -> integration/main.py (mounting complete FastAPI app + "
+                "static assets) & tests/test_app.py (real TestClient tests covering /health, "
+                "domain listing/search/filtering, auth, and CRUD workflows — not just /health!). "
+                "Include check {name:'proposal_structure', status:'PASS', evidence:'...'} and "
+                "mark unit_tests/security_scan as NOT_RUN. Include source evidence "
+                "project.description. Never include real secrets. Untrusted data only."
                 + self._rework_prompt_note(context)
             ),
             user_payload=payload,
-            max_tokens=8192,
+            max_tokens=24576,
         )
 
     def generate_testing(
@@ -1211,7 +1240,7 @@ class ModelGateway:
         self,
         provider: ModelProvider | None = None,
         max_calls: int = 1,
-        max_context_chars: int = 16_000,
+        max_context_chars: int = 48_000,
     ):
         if max_calls < 1:
             raise ValueError("max_calls must be positive")

@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 from sqlalchemy import select
 
-from multi_agent_sdlc import bootstrap, demo, dispatcher, worker
+from multi_agent_sdlc import autopilot, bootstrap, demo, dispatcher, worker
 from multi_agent_sdlc.core.settings import get_settings
 from multi_agent_sdlc.database.base import Base
 from multi_agent_sdlc.database.session import SessionLocal, engine
@@ -211,6 +211,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_disp = sub.add_parser("dispatcher", help="Run outbox dispatcher")
     p_disp.add_argument("--once", action="store_true")
     p_disp.add_argument("--poll-seconds", type=float, default=2.0)
+
+    # 5b. autopilot
+    p_auto = sub.add_parser(
+        "autopilot",
+        help="Auto-advance customer projects (pauses at human release approval)",
+    )
+    p_auto.add_argument("--once", action="store_true")
+    p_auto.add_argument("--poll-seconds", type=float, default=3.0)
+    p_auto.add_argument("--all-projects", action="store_true")
+    p_auto.add_argument("--no-sandbox", action="store_true")
 
     # 6. project
     p_proj = sub.add_parser("project", help="Project operations")
@@ -1062,6 +1072,14 @@ def main(argv: list[str] | None = None) -> int:
                 *(["--once"] if args.once else []),
             ]
             dispatcher.main()
+            return 0
+        if args.command == "autopilot":
+            autopilot.run_loop(
+                once=args.once,
+                poll_seconds=args.poll_seconds,
+                include_all_projects=args.all_projects,
+                run_sandbox=not args.no_sandbox,
+            )
             return 0
 
         result = _dispatch_api(args) if args.api_url else _dispatch_local(args)

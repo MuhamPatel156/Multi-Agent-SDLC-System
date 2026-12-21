@@ -233,8 +233,8 @@ class ApiEndToEndTests(unittest.TestCase):
             # Customer flow submits and tracks without actor IDs.
             landing = client.get("/")
             self.assertIn('id="auth-form"', landing.text)
-            self.assertIn('id="composer"', landing.text)
-            self.assertIn("YOUR PROJECTS", landing.text)
+            self.assertIn('id="new-project-form"', landing.text)
+            self.assertIn("AETHER", landing.text)
             operator = client.get("/operator")
             self.assertIn("Operator Access", operator.text)
             anonymous_create = client.post(

@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     rate_limit_auth_per_minute: int = 20
     rate_limit_api_per_minute: int = 120
+    auto_approve_review_after_seconds: int = 300  # 5 min; 0 disables timeout auto-approval
+    max_auto_rework_rounds: int = 3  # Bounded self-healing loop rounds per stage; 0 disables
+    # Optional web search provider for research/reference lookups (disabled by default).
+    web_search_provider: str = "disabled"  # disabled | mock | tavily | brave | serper
+    web_search_api_key: str = ""
+    web_search_timeout_seconds: int = 10
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

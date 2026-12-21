@@ -38,6 +38,9 @@ class CustomerAccount(Timestamped, Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(16), default="ACTIVE")
+    full_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    company_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    role: Mapped[str | None] = mapped_column(String(80), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -400,3 +403,91 @@ class SystemFlag(Base):
     value_json: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_by_actor_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class WorkspaceAgentConfig(Timestamped, Base):
+    __tablename__ = "workspace_agent_configs"
+    __table_args__ = (
+        UniqueConstraint("project_id", "bot_code", name="uq_workspace_agent_cfg_proj_bot"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    bot_code: Mapped[str] = mapped_column(String(32))
+    model_name: Mapped[str] = mapped_column(String(128), default="default")
+    temperature: Mapped[float] = mapped_column(Float, default=0.2)
+    autonomy_level: Mapped[int] = mapped_column(Integer, default=85)
+    system_prompt: Mapped[str] = mapped_column(Text, default="")
+    permissions_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    hitl_gate_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class WorkspaceRagDocument(Base):
+    __tablename__ = "workspace_rag_documents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(128), default="text/plain")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="Indexed")
+    word_count: Mapped[int] = mapped_column(Integer, default=0)
+    text_excerpt: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WorkspaceHandoverConfig(Timestamped, Base):
+    __tablename__ = "workspace_handover_configs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    portal_title: Mapped[str] = mapped_column(String(200), default="")
+    portal_url: Mapped[str] = mapped_column(String(300), default="")
+    custom_domain: Mapped[str] = mapped_column(String(200), default="")
+    primary_color: Mapped[str] = mapped_column(String(32), default="#22d3ee")
+    accent_color: Mapped[str] = mapped_column(String(32), default="#8b5cf6")
+    typography: Mapped[str] = mapped_column(String(80), default="Inter Tight")
+    logo_label: Mapped[str] = mapped_column(String(120), default="")
+    allow_cms_edit: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_view_artifacts: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_feedback: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_billing_transfer: Mapped[bool] = mapped_column(Boolean, default=False)
+    checklist_json: Mapped[list] = mapped_column(JSON, default=list)
+    invited_emails_json: Mapped[list] = mapped_column(JSON, default=list)
+    handover_status: Mapped[str] = mapped_column(String(32), default="DRAFT")
+
+
+class WorkspaceSubscription(Timestamped, Base):
+    __tablename__ = "workspace_subscriptions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    customer_account_id: Mapped[str] = mapped_column(
+        ForeignKey("customer_accounts.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    plan_code: Mapped[str] = mapped_column(String(32), default="pro")
+    billing_cycle: Mapped[str] = mapped_column(String(16), default="monthly")
+    status: Mapped[str] = mapped_column(String(24), default="LOCAL_ACTIVE")
+    monthly_price_usd: Mapped[int] = mapped_column(Integer, default=149)
+    compute_hours_limit: Mapped[int] = mapped_column(Integer, default=150)
+    tokens_limit: Mapped[int] = mapped_column(Integer, default=10_000_000)
+    deliveries_limit: Mapped[int] = mapped_column(Integer, default=25)
+
+
+class ProjectChatAttachment(Base):
+    __tablename__ = "project_chat_attachments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    customer_account_id: Mapped[str] = mapped_column(
+        ForeignKey("customer_accounts.id", ondelete="CASCADE"), index=True
+    )
+    channel: Mapped[str] = mapped_column(String(64), default="multi-agent-orchestrator")
+    filename: Mapped[str] = mapped_column(String(255))
+    storage_key: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(128), default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

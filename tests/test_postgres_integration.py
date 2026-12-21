@@ -93,7 +93,7 @@ def test_postgres_alembic_upgrade_head_and_schema_contracts(
 
         with engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert ver == "0006_rate_limit_buckets"
+            assert ver == "0007_aetherforge_platform"
             trig = conn.execute(
                 text(
                     "SELECT tgname FROM pg_trigger "

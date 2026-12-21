@@ -43,4 +43,5 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/multi_agent_sdlc/main.py" = ["B008"]
+"src/multi_agent_sdlc/api/aetherforge.py" = ["B008"]
 "tests/test_api_e2e.py" = ["E402"]

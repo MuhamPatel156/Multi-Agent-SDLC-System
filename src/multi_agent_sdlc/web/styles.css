@@ -432,3 +432,132 @@ dialog {
 }
 dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
 hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+
+/* === Cyber-Glass Multi-Agent Command Dashboard Upgrade === */
+:root {
+  --bg: #060911;
+  --surface: rgba(11, 17, 32, 0.88);
+  --surface-2: rgba(15, 23, 42, 0.9);
+  --surface-3: rgba(17, 24, 39, 0.92);
+  --border: rgba(56, 189, 248, 0.22);
+}
+body {
+  background:
+    radial-gradient(900px 500px at 14% -6%, rgba(34, 211, 238, 0.12), transparent 60%),
+    radial-gradient(800px 460px at 90% 6%, rgba(139, 92, 246, 0.14), transparent 58%),
+    #060911;
+}
+.topbar {
+  background: rgba(6, 9, 17, 0.86);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+}
+.brand-mark {
+  background: linear-gradient(135deg, #22d3ee, #8b5cf6);
+  color: #040812;
+  font-weight: 900;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #22d3ee, #8b5cf6) !important;
+  color: #040812 !important;
+  border: 0 !important;
+  font-weight: 700;
+  box-shadow: 0 6px 22px rgba(34, 211, 238, 0.26);
+}
+.panel {
+  border-color: rgba(56, 189, 248, 0.2);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+}
+.operator-hero-visual {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  height: 220px;
+  margin-bottom: 16px;
+}
+.operator-hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.operator-hero-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 20px 24px;
+  background: linear-gradient(180deg, rgba(6, 9, 17, 0.14) 0%, rgba(6, 9, 17, 0.68) 58%, rgba(6, 9, 17, 0.94) 100%);
+}
+.operator-hero-overlay h2 {
+  margin: 0;
+  font-size: 24px;
+  color: #f8fafc;
+}
+.operator-hero-chip {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #e0f2fe;
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.28), rgba(139, 92, 246, 0.36));
+  border: 1px solid rgba(103, 232, 249, 0.45);
+}
+.operator-info-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12.5px;
+  color: #bae6fd;
+}
+.dept-art-frame {
+  width: 100%;
+  height: 185px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  margin: 12px 0;
+  background: #070b14;
+}
+.dept-art-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.progress-fill {
+  background: linear-gradient(90deg, #22d3ee, #8b5cf6, #34d399) !important;
+}
+.tab.active {
+  background: linear-gradient(135deg, #22d3ee, #8b5cf6);
+  color: #040812;
+  border: 0;
+}
+
+/* === v3 Tall Geometric Typography & Clean Minimal Polish === */
+:root {
+  --font: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Franklin Gothic Medium", "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+}
+body {
+  font-family: var(--font);
+  font-size: 14.5px;
+  line-height: 1.56;
+  letter-spacing: 0.015em;
+}
+h1, h2, h3, h4, .brand-mark, .kpi-val {
+  font-family: "Bahnschrift Condensed", "DIN Condensed", "Bahnschrift", "Franklin Gothic Medium", sans-serif;
+  letter-spacing: 0.03em;
+}
+.panel {
+  border-radius: 14px;
+  border-color: rgba(148, 163, 184, 0.15);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.btn { font-family: var(--font); letter-spacing: 0.02em; }

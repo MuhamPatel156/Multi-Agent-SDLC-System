@@ -14,6 +14,10 @@ class ProjectCreate(BaseModel):
 class CustomerRegister(BaseModel):
     email: str = Field(min_length=5, max_length=320)
     password: str = Field(min_length=12, max_length=128)
+    full_name: str | None = Field(default=None, max_length=160)
+    company_name: str | None = Field(default=None, max_length=200)
+    role: str | None = Field(default=None, max_length=80)
+    objective: str | None = Field(default=None, max_length=MAX_REQUIREMENTS_CHARS)
 
     @field_validator("email")
     @classmethod
@@ -62,6 +66,11 @@ class OperatorLogin(BaseModel):
 class CustomerProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     requirements: str = Field(min_length=20, max_length=MAX_REQUIREMENTS_CHARS)
+
+
+class CustomerHumanReviewInput(BaseModel):
+    decision: str = Field(pattern="^(APPROVE|REQUEST_CHANGES)$")
+    comment: str = Field(default="", max_length=4000)
 
 
 class SubmitTask(BaseModel):
