@@ -97,9 +97,7 @@ def perform_web_search(query: str, *, max_results: int = 5) -> dict[str, Any]:
     if provider not in SUPPORTED_PROVIDERS:
         raise WebSearchError(f"Unsupported WEB_SEARCH_PROVIDER: {provider}")
     if not api_key:
-        raise WebSearchError(
-            f"WEB_SEARCH_API_KEY is required when WEB_SEARCH_PROVIDER={provider}."
-        )
+        raise WebSearchError(f"WEB_SEARCH_API_KEY is required when WEB_SEARCH_PROVIDER={provider}.")
 
     try:
         with httpx.Client(timeout=timeout) as client:

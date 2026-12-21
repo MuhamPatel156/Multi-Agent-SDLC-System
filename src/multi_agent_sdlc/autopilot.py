@@ -202,9 +202,7 @@ def _advance_project(project_id: str, *, run_sandbox: bool = True) -> int:
 
         assert latest_val is not None
         if open_rework is not None and open_rework.status == "INTEGRATION":
-            closed = close_rework_plan(
-                db, open_rework.id, main_mgr, validation_id=latest_val.id
-            )
+            closed = close_rework_plan(db, open_rework.id, main_mgr, validation_id=latest_val.id)
             db.commit()
             autopilot_logger.info(
                 "Autopilot closed rework plan %s -> %s (validation=%s) for project %s",

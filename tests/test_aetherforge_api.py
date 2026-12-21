@@ -237,9 +237,7 @@ def test_aetherforge_remove_project_soft_deletes_and_preserves_audit():
             "/api/v1/customer/projects",
             json={
                 "name": "Temp Removal Project",
-                "requirements": (
-                    "Build a small demo landing page to test safe project removal."
-                ),
+                "requirements": ("Build a small demo landing page to test safe project removal."),
             },
             headers={"Origin": "http://testserver"},
         )

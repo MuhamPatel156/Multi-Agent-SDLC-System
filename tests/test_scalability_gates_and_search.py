@@ -84,9 +84,7 @@ def test_validate_development_flags_health_only_backend_and_pushstate() -> None:
             .one()
         )
         dev_dept = (
-            db.query(Department)
-            .filter_by(project_id=proj.id, department_code="DEVELOPMENT")
-            .one()
+            db.query(Department).filter_by(project_id=proj.id, department_code="DEVELOPMENT").one()
         )
         sd_wp = WorkPackage(department_id=sd_dept.id, title="Design WP")
         dev_wp = WorkPackage(department_id=dev_dept.id, title="Dev WP")

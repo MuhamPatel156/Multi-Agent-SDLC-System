@@ -648,8 +648,7 @@ def run_development_checks(
     backend_full = "\n".join(
         item["content"]
         for item in proposed_file_entries
-        if item["path"].lower().endswith(".py")
-        and not item["path"].lower().startswith("tests/")
+        if item["path"].lower().endswith(".py") and not item["path"].lower().startswith("tests/")
     )
     if design_api_contracts and backend_full:
         missing_prefixes: list[str] = []
@@ -830,8 +829,10 @@ def run_development_checks(
                     )
                 )
         if p_low.endswith(".js") and "history.pushState(" in body:
-            has_safe_guard = "location.hash" in body or "try { history.pushState" in body or (
-                "try{history.pushState" in body
+            has_safe_guard = (
+                "location.hash" in body
+                or "try { history.pushState" in body
+                or ("try{history.pushState" in body)
             )
             if not has_safe_guard:
                 findings.append(
