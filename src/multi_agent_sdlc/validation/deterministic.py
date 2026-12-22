@@ -668,12 +668,23 @@ def run_development_checks(
             if prefix in seen_prefixes:
                 continue
             seen_prefixes.add(prefix)
-            # Require actual FastAPI route decorator registration, not just comments/strings.
+            # Require actual FastAPI route decorator registration OR APIRouter/include_router
+            # with the matching prefix (supporting modular scalable FastAPI routers).
             decorator_re = re.compile(
                 rf"@(?:app|router)\.(?:get|post|put|patch|delete)"
                 rf"\(\s*['\"]{re.escape(prefix)}(?:['\"/])"
             )
-            if not decorator_re.search(backend_full):
+            router_prefix_re = re.compile(
+                rf"(?:APIRouter|include_router)\([^)]*prefix\s*=\s*['\"]"
+                rf"{re.escape(prefix)}(?:['\"/])",
+                re.DOTALL,
+            )
+            has_route_decorator = bool(
+                re.search(r"@(?:app|router)\.(?:get|post|put|patch|delete)\s*\(", backend_full)
+            )
+            if not decorator_re.search(backend_full) and not (
+                has_route_decorator and router_prefix_re.search(backend_full)
+            ):
                 missing_prefixes.append(prefix)
         if missing_prefixes:
             findings.append(

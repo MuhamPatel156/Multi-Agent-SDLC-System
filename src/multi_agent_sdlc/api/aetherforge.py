@@ -609,9 +609,16 @@ def get_project_overview(
             "web_search_provider": search_st["provider"],
             "web_search_enabled": search_st["enabled"],
             "llm_provider": get_settings().llm_provider,
-            "llm_model": get_settings().openai_model
-            if get_settings().llm_provider == "openai"
-            else "mock",
+            "llm_model": (
+                f"hybrid ({get_settings().openai_model} + {get_settings().groq_model_default}"
+                f" / {get_settings().groq_model_coding})"
+                if get_settings().llm_provider == "hybrid"
+                else get_settings().groq_model_default
+                if get_settings().llm_provider == "groq"
+                else get_settings().openai_model
+                if get_settings().llm_provider == "openai"
+                else "mock"
+            ),
         },
         "stages": stages_out,
         "activity_stream": activity_stream,
@@ -1103,9 +1110,30 @@ def get_project_swarm_config(
         ).all()
     )
     settings = get_settings()
-    active_model = (
-        settings.openai_model if settings.llm_provider == "openai" else "mock-deterministic"
-    )
+    from multi_agent_sdlc.agents.provider import describe_agent_routing
+
+    routing = describe_agent_routing(settings)
+    if settings.llm_provider == "hybrid":
+        active_model = f"hybrid ({settings.openai_model} + {settings.groq_model_default})"
+        bot_default_models = {
+            "reqbot": settings.groq_model_default,
+            "planbot": settings.groq_model_default,
+            "archbot": f"{settings.openai_model} + {settings.groq_model_default}",
+            "devbot": settings.groq_model_coding,
+            "testbot": settings.groq_model_default,
+            "deliverbot": settings.groq_model_default,
+        }
+    elif settings.llm_provider == "groq":
+        active_model = settings.groq_model_default
+        bot_default_models = {
+            "devbot": settings.groq_model_coding,
+        }
+    elif settings.llm_provider == "openai":
+        active_model = settings.openai_model
+        bot_default_models = {}
+    else:
+        active_model = "mock-deterministic"
+        bot_default_models = {}
     bots_out = []
     for b in BOT_DEFS:
         cfg = existing.get(b["bot_code"])
@@ -1116,7 +1144,9 @@ def get_project_swarm_config(
                 "stage_num": b["stage_num"],
                 "stage_title": b["stage_title"],
                 "subtitle": b["subtitle"],
-                "model_name": cfg.model_name if cfg else active_model,
+                "model_name": (
+                    cfg.model_name if cfg else bot_default_models.get(b["bot_code"], active_model)
+                ),
                 "temperature": cfg.temperature if cfg else 0.2,
                 "autonomy_level": cfg.autonomy_level
                 if cfg
@@ -1144,6 +1174,7 @@ def get_project_swarm_config(
     return {
         "active_model": active_model,
         "provider": settings.llm_provider,
+        "routing": routing,
         "bots": bots_out,
         "rag_documents": [
             {
@@ -1923,6 +1954,15 @@ def customer_web_search_status(account: CustomerAccount = Depends(require_custom
 
     _ = account
     return get_search_status()
+
+
+@router.get("/routing")
+def customer_agent_routing(account: CustomerAccount = Depends(require_customer)):
+    """Return the active agent -> provider -> model routing matrix (no secrets exposed)."""
+    from multi_agent_sdlc.agents.provider import describe_agent_routing
+
+    _ = account
+    return describe_agent_routing()
 
 
 @router.post("/search")

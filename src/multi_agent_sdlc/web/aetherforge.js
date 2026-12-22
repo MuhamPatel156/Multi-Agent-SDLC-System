@@ -431,6 +431,15 @@
       }
     });
     const submitRev = async (decision) => {
+      const appBtn = $("af-rev-approve");
+      const rewBtn = $("af-rev-rework");
+      if (appBtn?.disabled || rewBtn?.disabled) return;
+      if (appBtn) appBtn.disabled = true;
+      if (rewBtn) {
+        rewBtn.disabled = true;
+        if (decision !== "APPROVE") rewBtn.textContent = "Authorizing rework…";
+      }
+      if (appBtn && decision === "APPROVE") appBtn.textContent = "Approving…";
       try {
         await api(`/api/v1/customer/projects/${encodeURIComponent(state.projectId)}/review`, {
           method: "POST",
@@ -440,6 +449,14 @@
         await renderDashboard(root);
       } catch (err) {
         toast(err.message, true);
+        if (appBtn) {
+          appBtn.disabled = false;
+          appBtn.textContent = "Approve & Continue";
+        }
+        if (rewBtn) {
+          rewBtn.disabled = false;
+          rewBtn.textContent = "Request Rework";
+        }
       }
     };
     $("af-rev-approve")?.addEventListener("click", () => submitRev("APPROVE"));

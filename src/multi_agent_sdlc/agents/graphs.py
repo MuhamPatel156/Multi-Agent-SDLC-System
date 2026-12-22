@@ -43,6 +43,8 @@ def build_worker_graph(
     def build_context(state: WorkerState):
         task = state.get("task", {})
         ctx: dict[str, Any] = {}
+        if task.get("assigned_role"):
+            ctx["assigned_role"] = str(task["assigned_role"])[:80]
         if task.get("scope"):
             ctx["scope"] = str(task["scope"])[:1000]
         if task.get("dependencies"):

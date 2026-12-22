@@ -1220,14 +1220,539 @@ class OpenAIProvider:
         )
 
 
+class FallbackModelProvider:
+    """Wrap a primary provider (e.g. Gemini) with ordered fallbacks (Groq, Hugging Face).
+
+    When the primary raises a busy/rate-limited/unavailable/timeout error, each fallback
+    is tried in order so workflows continue seamlessly without losing progress.
+    """
+
+    def __init__(self, primary: ModelProvider, fallbacks: list[ModelProvider]) -> None:
+        self.primary = primary
+        self.fallbacks = list(fallbacks)
+        self.name = primary.name
+        self.last_usage: dict[str, Any] | None = None
+
+    @staticmethod
+    def _is_busy_or_unavailable(exc: Exception) -> bool:
+        msg = str(exc).lower()
+        return any(
+            token in msg
+            for token in (
+                "429",
+                "500",
+                "502",
+                "503",
+                "504",
+                "402",
+                "busy",
+                "high demand",
+                "unavailable",
+                "overloaded",
+                "resource_exhausted",
+                "rate limit",
+                "rate_limit",
+                "quota",
+                "max_wait_seconds",
+                "timeout",
+                "timed out",
+                "network error",
+            )
+        )
+
+    def _call(self, method_name: str, *args: Any, **kwargs: Any) -> dict:
+        import logging
+
+        logger = logging.getLogger("multi_agent_sdlc.provider")
+        chain = [self.primary, *self.fallbacks]
+        last_exc: Exception | None = None
+        for idx, provider in enumerate(chain):
+            try:
+                fn = getattr(provider, method_name)
+                result = fn(*args, **kwargs)
+                usage = getattr(provider, "last_usage", None)
+                if isinstance(usage, dict):
+                    self.last_usage = dict(usage)
+                return result
+            except Exception as exc:
+                last_exc = exc
+                if idx < len(chain) - 1 and self._is_busy_or_unavailable(exc):
+                    logger.warning(
+                        "Provider '%s' busy/unavailable on %s; falling back to '%s'.",
+                        provider.name,
+                        method_name,
+                        chain[idx + 1].name,
+                    )
+                    continue
+                raise
+        assert last_exc is not None
+        raise last_exc
+
+    def generate_requirements(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_requirements", objective, task_title, context=context)
+
+    def generate_planning(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_planning", objective, task_title, context=context)
+
+    def generate_system_design(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_system_design", objective, task_title, context=context)
+
+    def generate_development(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_development", objective, task_title, context=context)
+
+    def generate_testing(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_testing", objective, task_title, context=context)
+
+    def generate_deployment(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        return self._call("generate_deployment", objective, task_title, context=context)
+
+    def evaluate_semantic(self, department_code: str, payload: dict) -> dict:
+        return self._call("evaluate_semantic", department_code, payload)
+
+    def analyse_dispute(
+        self,
+        evidence: list[dict],
+        dependencies: dict[str, list[str]],
+        findings: list[dict] | None = None,
+    ) -> dict:
+        return self._call("analyse_dispute", evidence, dependencies, findings=findings)
+
+
+class HybridRoutedProvider:
+    """Role-based multi-provider router with specialty model chains and Azure Luna safety net.
+
+    Best-of-breed routing matrix (free-tier-first workers, Luna governance & final fallback):
+    - Main Manager: pure Python deterministic (no LLM calls in build_main_manager_graph)
+    - Judge Agent (analyse_dispute): Azure gpt-6-luna -> Gemini -> Groq
+    - All 6 Department Managers (evaluate_semantic): Azure gpt-6-luna -> Gemini -> Groq
+    - System Design (Architecture): Azure gpt-6-luna -> Gemini -> Groq
+    - System Design (Data / API & Security): Gemini -> Groq -> Azure gpt-6-luna
+    - Requirement / Planning / Testing / Deployment Workers: Gemini -> Groq -> Azure gpt-6-luna
+    - Development Workers: Groq coding (gpt-oss-120b) -> Gemini -> Azure gpt-6-luna
+    """
+
+    name = "hybrid"
+
+    def __init__(
+        self,
+        *,
+        azure_provider: ModelProvider,
+        groq_default_provider: ModelProvider,
+        groq_coding_provider: ModelProvider,
+        gemini_provider: ModelProvider | None = None,
+    ) -> None:
+        self.azure_provider = azure_provider
+        self.groq_default_provider = groq_default_provider
+        self.groq_coding_provider = groq_coding_provider
+        self.gemini_provider = gemini_provider
+        self.last_usage: dict[str, Any] | None = None
+
+        # Governance chain: Azure gpt-6-luna primary, Gemini/Groq if Azure is busy.
+        gov_fallbacks: list[ModelProvider] = []
+        if gemini_provider is not None:
+            gov_fallbacks.append(gemini_provider)
+        gov_fallbacks.append(groq_coding_provider)
+        self._governance_chain: ModelProvider = FallbackModelProvider(azure_provider, gov_fallbacks)
+
+        # Structured worker chain (Req / Plan / SD-Details / Test / Deploy):
+        # Gemini primary (fast, no 1K OTPM cliff) -> Groq -> Azure gpt-6-luna safety net.
+        if gemini_provider is not None:
+            self._worker_chain: ModelProvider = FallbackModelProvider(
+                gemini_provider, [groq_default_provider, azure_provider]
+            )
+        else:
+            self._worker_chain = FallbackModelProvider(groq_default_provider, [azure_provider])
+
+        # Coding worker chain (Development):
+        # Groq openai/gpt-oss-120b primary -> Gemini (large ctx) -> Azure gpt-6-luna safety net.
+        dev_fallbacks: list[ModelProvider] = []
+        if gemini_provider is not None:
+            dev_fallbacks.append(gemini_provider)
+        dev_fallbacks.append(azure_provider)
+        self._coding_chain: ModelProvider = FallbackModelProvider(
+            groq_coding_provider, dev_fallbacks
+        )
+
+    def _capture(self, provider: ModelProvider, result: dict) -> dict:
+        usage = getattr(provider, "last_usage", None)
+        if isinstance(usage, dict):
+            self.last_usage = dict(usage)
+        return result
+
+    @staticmethod
+    def is_system_design_architecture_task(task_title: str, context: dict | None = None) -> bool:
+        """Route System Design architecture tasks to Azure Luna; detailed components to workers."""
+        if isinstance(context, dict):
+            role = str(context.get("assigned_role") or "").strip().lower()
+            if role == "system_design_worker_architecture":
+                return True
+            if role in {"system_design_worker_data", "system_design_worker_api_security"}:
+                return False
+        title = (task_title or "").lower()
+        if any(k in title for k in ("data", "database", "api", "security", "endpoint")):
+            return False
+        return True
+
+    def generate_requirements(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        result = self._worker_chain.generate_requirements(objective, task_title, context=context)
+        return self._capture(self._worker_chain, result)
+
+    def generate_planning(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        result = self._worker_chain.generate_planning(objective, task_title, context=context)
+        return self._capture(self._worker_chain, result)
+
+    def generate_system_design(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        target = (
+            self._governance_chain
+            if self.is_system_design_architecture_task(task_title, context)
+            else self._worker_chain
+        )
+        result = target.generate_system_design(objective, task_title, context=context)
+        return self._capture(target, result)
+
+    def generate_development(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        # First pass uses free high-speed Groq coding model (with Gemini -> Azure fallback).
+        # Any rework attempt automatically escalates to Azure gpt-6-luna (full context,
+        # 24K output budget) so validation failures resolve automatically without truncation.
+        is_rework = isinstance(context, dict) and bool(context.get("rework_context"))
+        target = self._governance_chain if is_rework else self._coding_chain
+        result = target.generate_development(objective, task_title, context=context)
+        return self._capture(target, result)
+
+    def generate_testing(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        result = self._worker_chain.generate_testing(objective, task_title, context=context)
+        return self._capture(self._worker_chain, result)
+
+    def generate_deployment(
+        self, objective: str, task_title: str, context: dict | None = None
+    ) -> dict:
+        result = self._worker_chain.generate_deployment(objective, task_title, context=context)
+        return self._capture(self._worker_chain, result)
+
+    def evaluate_semantic(self, department_code: str, payload: dict) -> dict:
+        result = self._governance_chain.evaluate_semantic(department_code, payload)
+        return self._capture(self._governance_chain, result)
+
+    def analyse_dispute(
+        self,
+        evidence: list[dict],
+        dependencies: dict[str, list[str]],
+        findings: list[dict] | None = None,
+    ) -> dict:
+        result = self._governance_chain.analyse_dispute(evidence, dependencies, findings=findings)
+        return self._capture(self._governance_chain, result)
+
+
+def describe_agent_routing(settings=None) -> dict[str, Any]:
+    """Return safe routing metadata (zero secrets) describing the configured agent model matrix."""
+    from multi_agent_sdlc.core.settings import get_settings
+
+    cfg = settings or get_settings()
+    mode = (cfg.llm_provider or "mock").lower()
+    groq_keys = cfg.parsed_groq_api_keys()
+    hf_keys = cfg.parsed_hf_api_keys()
+    gemini_keys = cfg.parsed_gemini_api_keys()
+    azure_model = cfg.openai_model or "gpt-6-luna"
+    groq_default = cfg.groq_model_default or "qwen/qwen3.8-27b"
+    groq_coding = cfg.groq_model_coding or "openai/gpt-oss-120b"
+
+    if mode == "hybrid":
+        gem_model = cfg.gemini_model_default or "gemini-3.5-flash-lite"
+        has_gem = bool(gemini_keys)
+        gov_chain = (
+            f"{azure_model} (fallback: {gem_model} -> {groq_coding})"
+            if has_gem
+            else f"{azure_model} (fallback: {groq_coding})"
+        )
+        worker_chain = (
+            f"{gem_model} (fallback: {groq_default} -> {azure_model})"
+            if has_gem
+            else f"{groq_default} (fallback: {azure_model})"
+        )
+        coding_chain = (
+            f"{groq_coding} (fallback: {gem_model} -> {azure_model}; rework -> {azure_model})"
+            if has_gem
+            else f"{groq_coding} (fallback: {azure_model}; rework -> {azure_model})"
+        )
+        worker_primary = "gemini" if has_gem else "groq"
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "Judge Agent", "provider": "azure", "model": gov_chain},
+            {"agent": "All 6 Department Managers", "provider": "azure", "model": gov_chain},
+            {"agent": "Requirement Workers", "provider": worker_primary, "model": worker_chain},
+            {"agent": "Planning Workers", "provider": worker_primary, "model": worker_chain},
+            {
+                "agent": "System Design Workers (Architecture)",
+                "provider": "azure",
+                "model": gov_chain,
+            },
+            {
+                "agent": "System Design Workers (Detailed Components)",
+                "provider": worker_primary,
+                "model": worker_chain,
+            },
+            {"agent": "Development Workers", "provider": "groq", "model": coding_chain},
+            {"agent": "Testing Workers", "provider": worker_primary, "model": worker_chain},
+            {"agent": "Deployment Workers", "provider": worker_primary, "model": worker_chain},
+        ]
+    elif mode == "groq":
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "Judge Agent", "provider": "groq", "model": groq_default},
+            {"agent": "All 6 Department Managers", "provider": "groq", "model": groq_default},
+            {"agent": "Development Workers", "provider": "groq", "model": groq_coding},
+            {"agent": "Other Workers", "provider": "groq", "model": groq_default},
+        ]
+    elif mode == "gemini":
+        gem_model = cfg.gemini_model_default or "gemini-3.5-flash-lite"
+        fb_chain = []
+        if groq_keys:
+            fb_chain.append(f"groq ({groq_coding})")
+        if hf_keys:
+            fb_chain.append(f"huggingface ({cfg.hf_model_default})")
+        fb_label = f" (fallback: {' -> '.join(fb_chain)})" if fb_chain else ""
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "Judge Agent", "provider": "gemini", "model": gem_model + fb_label},
+            {
+                "agent": "All 6 Department Managers",
+                "provider": "gemini",
+                "model": gem_model + fb_label,
+            },
+            {"agent": "All Workers", "provider": "gemini", "model": gem_model + fb_label},
+        ]
+    elif mode == "huggingface":
+        hf_model = cfg.hf_model_default or "Qwen/Qwen3-Coder-Next"
+        hf_code = cfg.hf_model_coding or hf_model
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "Judge Agent", "provider": "huggingface", "model": hf_model},
+            {"agent": "All 6 Department Managers", "provider": "huggingface", "model": hf_model},
+            {"agent": "Development Workers", "provider": "huggingface", "model": hf_code},
+            {"agent": "Other Workers", "provider": "huggingface", "model": hf_model},
+        ]
+    elif mode == "openai":
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "All Agents & Judge", "provider": "azure", "model": azure_model},
+        ]
+    else:
+        matrix = [
+            {"agent": "Main Manager", "provider": "python", "model": "deterministic"},
+            {"agent": "All Agents & Judge", "provider": "mock", "model": "mock-deterministic"},
+        ]
+
+    return {
+        "llm_provider": mode,
+        "azure_configured": bool(cfg.openai_api_key.strip()),
+        "azure_model": azure_model,
+        "groq_key_count": len(groq_keys),
+        "hf_key_count": len(hf_keys),
+        "hf_model_default": cfg.hf_model_default,
+        "hf_model_coding": cfg.hf_model_coding,
+        "gemini_key_count": len(gemini_keys),
+        "gemini_model_default": cfg.gemini_model_default,
+        "groq_model_default": groq_default,
+        "groq_model_coding": groq_coding,
+        "groq_rpm_per_key": cfg.groq_rpm_per_key,
+        "groq_tpm_per_key": cfg.groq_tpm_per_key,
+        "groq_window_seconds": cfg.groq_window_seconds,
+        "routing_matrix": matrix,
+    }
+
+
 def get_provider(settings=None) -> ModelProvider:
     from multi_agent_sdlc.core.settings import get_settings
 
     config = settings or get_settings()
-    if config.llm_provider == "mock":
+    mode = (config.llm_provider or "mock").strip().lower()
+    if mode == "mock":
         return MockProvider()
-    if config.llm_provider == "openai":
+    if mode == "openai":
         return OpenAIProvider(config.openai_api_key, config.openai_model, config.openai_endpoint)
+    if mode == "gemini":
+        from multi_agent_sdlc.agents.groq_provider import (
+            GroqProvider,
+            get_shared_groq_limiter,
+        )
+
+        gemini_keys = config.parsed_gemini_api_keys()
+        if not gemini_keys:
+            raise ValueError(
+                "At least one Gemini API key is required "
+                "(GEMINI_API_KEY or GEMINI_API_KEYS) when LLM_PROVIDER=gemini"
+            )
+        gemini_limiter = get_shared_groq_limiter(
+            gemini_keys,
+            requests_per_minute=config.gemini_rpm_per_key,
+            tokens_per_minute=config.gemini_tpm_per_key,
+            window_seconds=config.groq_window_seconds,
+            max_wait_seconds=config.groq_max_wait_seconds,
+        )
+        gemini_provider = GroqProvider(
+            limiter=gemini_limiter,
+            model=config.gemini_model_default,
+            fallback_models=config.parsed_gemini_fallback_models(),
+            endpoint=config.gemini_endpoint,
+            provider_name="gemini",
+            max_output_tokens=16384,
+        )
+        fallbacks: list[ModelProvider] = []
+        groq_keys = config.parsed_groq_api_keys()
+        if groq_keys:
+            groq_limiter = get_shared_groq_limiter(
+                groq_keys,
+                requests_per_minute=config.groq_rpm_per_key,
+                tokens_per_minute=config.groq_tpm_per_key,
+                window_seconds=config.groq_window_seconds,
+                max_wait_seconds=config.groq_max_wait_seconds,
+            )
+            fallbacks.append(
+                GroqProvider(
+                    limiter=groq_limiter,
+                    model=config.groq_model_coding,
+                    fallback_models=config.parsed_groq_coding_fallbacks(),
+                    endpoint=config.groq_endpoint,
+                    provider_name="groq",
+                    max_output_tokens=16384,
+                )
+            )
+        hf_keys = config.parsed_hf_api_keys()
+        if hf_keys:
+            hf_limiter = get_shared_groq_limiter(
+                hf_keys,
+                requests_per_minute=config.hf_rpm_per_key,
+                tokens_per_minute=config.hf_tpm_per_key,
+                window_seconds=config.groq_window_seconds,
+                max_wait_seconds=config.groq_max_wait_seconds,
+            )
+            fallbacks.append(
+                GroqProvider(
+                    limiter=hf_limiter,
+                    model=config.hf_model_default,
+                    endpoint=config.hf_endpoint,
+                    provider_name="huggingface",
+                    max_output_tokens=8192,
+                )
+            )
+        if fallbacks:
+            return FallbackModelProvider(gemini_provider, fallbacks)
+        return gemini_provider
+    if mode == "huggingface":
+        from multi_agent_sdlc.agents.groq_provider import (
+            GroqProvider,
+            get_shared_groq_limiter,
+        )
+
+        hf_keys = config.parsed_hf_api_keys()
+        if not hf_keys:
+            raise ValueError(
+                "At least one Hugging Face token is required "
+                "(HF_TOKEN, HF_API_KEY, or HF_API_KEYS) when LLM_PROVIDER=huggingface"
+            )
+        hf_limiter = get_shared_groq_limiter(
+            hf_keys,
+            requests_per_minute=config.hf_rpm_per_key,
+            tokens_per_minute=config.hf_tpm_per_key,
+            window_seconds=config.groq_window_seconds,
+            max_wait_seconds=config.groq_max_wait_seconds,
+        )
+        return GroqProvider(
+            limiter=hf_limiter,
+            model=config.hf_model_default,
+            endpoint=config.hf_endpoint,
+            provider_name="huggingface",
+            max_output_tokens=8192,
+        )
+    if mode in {"groq", "hybrid"}:
+        from multi_agent_sdlc.agents.groq_provider import (
+            GroqProvider,
+            get_shared_groq_limiter,
+        )
+
+        groq_keys = config.parsed_groq_api_keys()
+        if not groq_keys:
+            raise ValueError(
+                "At least one Groq API key is required (GROQ_API_KEYS or GROQ_API_KEY_1..6) "
+                f"when LLM_PROVIDER={mode}"
+            )
+        limiter = get_shared_groq_limiter(
+            groq_keys,
+            requests_per_minute=config.groq_rpm_per_key,
+            tokens_per_minute=config.groq_tpm_per_key,
+            window_seconds=config.groq_window_seconds,
+            max_wait_seconds=config.groq_max_wait_seconds,
+        )
+        default_fallbacks = (
+            [config.groq_model_coding]
+            if config.groq_model_coding
+            and config.groq_model_coding.strip() != config.groq_model_default.strip()
+            else []
+        )
+        groq_default = GroqProvider(
+            limiter=limiter,
+            model=config.groq_model_default,
+            fallback_models=default_fallbacks,
+            endpoint=config.groq_endpoint,
+        )
+        groq_coding = GroqProvider(
+            limiter=limiter,
+            model=config.groq_model_coding,
+            fallback_models=config.parsed_groq_coding_fallbacks(),
+            endpoint=config.groq_endpoint,
+            max_output_tokens=24576,
+        )
+        if mode == "groq":
+            return groq_default
+        azure_provider = OpenAIProvider(
+            config.openai_api_key, config.openai_model, config.openai_endpoint
+        )
+        hybrid_gemini_provider: ModelProvider | None = None
+        gemini_keys = config.parsed_gemini_api_keys()
+        if gemini_keys:
+            gemini_limiter = get_shared_groq_limiter(
+                gemini_keys,
+                requests_per_minute=config.gemini_rpm_per_key,
+                tokens_per_minute=config.gemini_tpm_per_key,
+                window_seconds=config.groq_window_seconds,
+                max_wait_seconds=config.groq_max_wait_seconds,
+            )
+            hybrid_gemini_provider = GroqProvider(
+                limiter=gemini_limiter,
+                model=config.gemini_model_default,
+                fallback_models=config.parsed_gemini_fallback_models(),
+                endpoint=config.gemini_endpoint,
+                provider_name="gemini",
+                max_output_tokens=16384,
+            )
+        return HybridRoutedProvider(
+            azure_provider=azure_provider,
+            groq_default_provider=groq_default,
+            groq_coding_provider=groq_coding,
+            gemini_provider=hybrid_gemini_provider,
+        )
     raise ValueError(f"Unsupported LLM_PROVIDER: {config.llm_provider}")
 
 

@@ -1606,10 +1606,12 @@ def post_customer_human_review(
     if not project or project.customer_account_id != account.id or project.status == "REMOVED":
         raise HTTPException(404, "Project not found.")
     dept = db.scalar(
-        select(Department).where(
+        select(Department)
+        .where(
             Department.project_id == project_id,
             Department.department_code == project.current_stage,
         )
+        .with_for_update()
     )
     if dept is None:
         raise HTTPException(409, "Current department not found.")
@@ -1620,6 +1622,19 @@ def post_customer_human_review(
     )
     if latest_val is None or latest_val.status != "NEEDS_HUMAN_REVIEW":
         raise HTTPException(409, "No validation check is currently awaiting human review.")
+
+    # Guard against double-clicks / concurrent requests creating duplicate rework plans.
+    if body.decision != "APPROVE":
+        open_rp = db.scalar(
+            select(ReworkPlan).where(
+                ReworkPlan.project_id == project.id,
+                ReworkPlan.status.in_(
+                    ["PLAN_PROPOSED", "PLAN_AUTHORIZED", "EXECUTING", "INTEGRATION", "REVALIDATION"]
+                ),
+            )
+        )
+        if open_rp is not None:
+            raise HTTPException(409, "A rework plan is already in progress for this project.")
 
     note = body.comment.strip() or "Reviewed by project owner."
     if body.decision == "APPROVE":
