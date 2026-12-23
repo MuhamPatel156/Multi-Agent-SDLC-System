@@ -54,6 +54,14 @@ def build_worker_graph(
             ctx["upstream_artifacts"] = task["upstream_artifacts"]
         if task.get("latest_review_feedback"):
             ctx["latest_review_feedback"] = str(task["latest_review_feedback"])[:1000]
+        if task.get("rework_context"):
+            ctx["rework_context"] = task["rework_context"]
+        if task.get("custom_agent_config"):
+            ctx["custom_agent_config"] = task["custom_agent_config"]
+        if task.get("rag_knowledge_untrusted"):
+            ctx["rag_knowledge_untrusted"] = task["rag_knowledge_untrusted"]
+        if task.get("external_research_untrusted"):
+            ctx["external_research_untrusted"] = task["external_research_untrusted"]
         return {"context": ctx or None}
 
     def execute(state: WorkerState):

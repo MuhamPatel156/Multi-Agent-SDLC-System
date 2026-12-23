@@ -139,6 +139,26 @@ class DevelopmentChangeProposal(BaseModel):
     summary: str = Field(min_length=1, max_length=1000)
     content: str = Field(min_length=1, max_length=60000)
 
+    @field_validator("content", mode="before")
+    @classmethod
+    def _strip_outer_markdown_fence(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        import re
+
+        stripped = value.strip()
+        if not stripped.startswith("```"):
+            return value
+        match = re.match(r"^```[A-Za-z0-9_+-]*\r?\n(.*?)\r?\n```(?:\s|$)", stripped, re.DOTALL)
+        if match:
+            return match.group(1).strip() + "\n"
+        lines = stripped.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        return "\n".join(lines).strip() + "\n" if lines else value
+
 
 class DevelopmentCheckEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid")

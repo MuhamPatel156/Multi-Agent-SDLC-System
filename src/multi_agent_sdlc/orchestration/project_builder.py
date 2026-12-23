@@ -25,6 +25,24 @@ class GeneratedManifestEntry(BaseModel):
     bytes: int
 
 
+def _strip_code_fence_if_source(path: str, content: str) -> str:
+    """Remove accidental outer ```lang markdown fences (and trailing prose) from source files."""
+    if path.lower().endswith((".md", ".markdown")):
+        return content
+    stripped = content.strip()
+    if not stripped.startswith("```"):
+        return content
+    match = re.match(r"^```[A-Za-z0-9_+-]*\r?\n(.*?)\r?\n```(?:\s|$)", stripped, re.DOTALL)
+    if match:
+        return match.group(1).strip() + "\n"
+    lines = stripped.splitlines()
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+    return ("\n".join(lines).strip() + "\n") if lines else content
+
+
 def _validated_path(value: str) -> PurePosixPath:
     if "\\" in value or "\x00" in value or re.match(r"^[A-Za-z]:", value):
         raise ValueError("Generated file path must be a safe relative POSIX path")
@@ -64,7 +82,8 @@ def materialize_project(root: Path, project_id: str, files: list[GeneratedFile])
         if normalized in paths:
             raise ValueError(f"Duplicate generated file path: {normalized}")
         paths.add(normalized)
-        content = file.content.encode("utf-8")
+        cleaned_text = _strip_code_fence_if_source(normalized, file.content)
+        content = cleaned_text.encode("utf-8")
         total += len(content)
         if len(content) > 100_000 or total > 2_000_000:
             raise ValueError("Generated project exceeds configured size limits")

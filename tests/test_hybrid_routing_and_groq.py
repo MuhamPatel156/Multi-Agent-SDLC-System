@@ -612,6 +612,41 @@ def test_hybrid_best_of_breed_chains_fall_back_to_azure_gpt6_luna() -> None:
     assert matrix["Judge Agent"]["provider"] == "azure"
 
 
+def test_worker_graph_forwards_rework_context_and_escalates_dev_to_luna() -> None:
+    azure_rw = _RecordingProvider("openai", "gpt-6-luna")
+    groq_ok = _RecordingProvider("groq", "openai/gpt-oss-120b")
+    router = HybridRoutedProvider(
+        azure_provider=azure_rw,
+        groq_default_provider=groq_ok,
+        groq_coding_provider=groq_ok,
+    )
+    gw = ModelGateway(provider=router, max_calls=1)
+    graph = build_worker_graph(model_gateway=gw)
+    out = graph.invoke(
+        {
+            "task": {
+                "id": "dev-rw-1",
+                "department_code": "DEVELOPMENT",
+                "assigned_role": "development_worker_backend",
+                "title": "Prepare backend implementation proposal",
+                "objective": "Fix CORS and missing /api/orders routes.",
+                "rework_context": {
+                    "latest_validation_findings": [
+                        {"check_id": "backend_insecure_cors", "status": "FAIL"}
+                    ]
+                },
+            }
+        },
+        config={"configurable": {"thread_id": "dev-rw-thread-1"}},
+    )
+    assert out["valid"] is True
+    assert azure_rw.calls[-1][0] == "generate_development"
+    assert out["telemetry"]["model"] == "gpt-6-luna"
+    assert out["context"]["rework_context"]["latest_validation_findings"][0]["check_id"] == (
+        "backend_insecure_cors"
+    )
+
+
 def test_gemini_provider_settings_routing_and_redaction() -> None:
     from multi_agent_sdlc.agents.groq_provider import _sanitize_groq_error
 
